@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>REEL — 055 TWANG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=JetBrains+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#121014;overflow:hidden}
+  canvas{display:block;height:100vh;width:auto;margin:0 auto}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+window.__format = 'vertical';
+window.__duration = 15;
+window.__poster = 9.0;
+
+const W = 1080, H = 1920;
+const cv = document.getElementById('c');
+let ctx = cv.getContext('2d');
+const MAIN = ctx;
+const C = { violet: '#5b2bff', ink: '#121014', cream: '#f6f0e4', coral: '#ff6b4a', mint: '#7df0c5' };
+const DISPLAY = "'Bricolage Grotesque'", MONO = "'JetBrains Mono'";
+
+// ---------- math ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eOut = k => 1 - Math.pow(1 - k, 3);
+const eIn = k => k * k * k;
+const eIO = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const TAU = Math.PI * 2;
+// damped spring: 1 at τ=0, rings down to 0
+function sp(tau, f, z) {
+  if (tau < 0) return 1;
+  const w = TAU * f;
+  return Math.exp(-z * w * tau) * Math.cos(w * Math.sqrt(1 - z * z) * tau);
+}
+// spring 0→1 with an initial velocity v0 (units of 1/s)
+function spTo(tau, f, z, v0) {
+  if (tau <= 0) return 0;
+  const w = TAU * f, wd = w * Math.sqrt(1 - z * z);
+  const B = (v0 - z * w) / wd;
+  return 1 - Math.exp(-z * w * tau) * (Math.cos(wd * tau) - B * Math.sin(wd * tau));
+}
+
+// ---------- type sprites ----------
+function makeWord(text, { w = 960, cap = 9999, color = C.cream, font = DISPLAY, weight = 800 } = {}) {
+  const m0 = document.createElement('canvas').getContext('2d');
+  m0.font = `${weight} 100px ${font}`;
+  const m = m0.measureText(text);
+  const bw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+  const asc = m.actualBoundingBoxAscent;
+  const size = Math.min(w / bw, cap / asc) * 100;
+  const k = size / 100, pad = 12;
+  const c = document.createElement('canvas');
+  const desc = Math.max(m.actualBoundingBoxDescent, 2) * k;
+  c.width = Math.ceil(bw * k + pad * 2);
+  c.height = Math.ceil(asc * k + desc + pad * 2);
+  const x = c.getContext('2d');
+  x.font = `${weight} ${size}px ${font}`;
+  x.fillStyle = color;
+  x.textBaseline = 'alphabetic';
+  x.fillText(text, pad + m.actualBoundingBoxLeft * k, pad + asc * k);
+  return { cv: c, w: c.width, h: c.height, base: pad + asc * k, cap: asc * k, pad };
+}
+
+// rows warp: whole sprite drawn between topY and botY (canvas edges), centred on cx.
+function warpRows(spr, cx, topY, botY, opts = {}) {
+  const img = spr.cv, h = spr.h, bh = 2;
+  const k = (botY - topY) / h;
+  const p = k > 1 ? clamp(1 / (1 + 0.32 * (k - 1)), 0.45, 1) : 1;   // stretch concentrates near the grabbed top
+  const g = v => 1 - Math.pow(1 - v, 1 / p);  // top-heavy
+  const xoff = opts.xoff || (() => 0);
+  for (let sy = 0; sy < h; sy += bh) {
+    const v0 = sy / h, v1 = Math.min(h, sy + bh) / h;
+    const y0 = topY + (botY - topY) * (p === 1 ? v0 : g(v0));
+    const y1 = topY + (botY - topY) * (p === 1 ? v1 : g(v1));
+    const local = Math.abs(y1 - y0) / ((v1 - v0) * h);
+    const sx = clamp(1 / Math.sqrt(Math.max(local, 0.05)), 0.5, 1.7);
+    const dw = spr.w * sx;
+    ctx.drawImage(img, 0, sy, spr.w, Math.min(bh, h - sy), cx - dw / 2 + xoff((v0 + v1) / 2), Math.min(y0, y1), dw, Math.abs(y1 - y0) + 0.7);
+  }
+}
+// column warp: sprite drawn with each column displaced by off(x)
+function warpCols(spr, cx, baseY, off, alpha = 1) {
+  const img = spr.cv, bw = 3;
+  const x0 = cx - spr.w / 2, y0 = baseY - spr.base;
+  ctx.globalAlpha = alpha;
+  for (let sx = 0; sx < spr.w; sx += bw) {
+    const ww = Math.min(bw, spr.w - sx);
+    ctx.drawImage(img, sx, 0, ww, spr.h, x0 + sx, y0 + off(x0 + sx + ww / 2), ww + 0.6, spr.h);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawAt(spr, cx, baseY, sx = 1, sy = 1, alpha = 1) {   // anchored at bottom of the baseline
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.translate(cx, baseY); ctx.scale(sx, sy);
+  ctx.drawImage(spr.cv, -spr.w / 2, -spr.base);
+  ctx.restore();
+}
+
+// ---------- strings ----------
+const XL = 36, XR = 1044, SL = XR - XL, GSTEP = 3, GN = Math.ceil(SL / GSTEP) + 1, NM = 26;
+const SINT = [];
+for (let n = 1; n <= NM; n++) {
+  const a = new Float32Array(GN);
+  for (let i = 0; i < GN; i++) a[i] = Math.sin(n * Math.PI * clamp(i * GSTEP / SL));
+  SINT.push(a);
+}
+function tri(u, x0) { return u <= x0 ? u / x0 : (1 - u) / (1 - x0); }
+// pluck: grabbed at tr-drag, released at tr. h(t) during drag may be custom.
+function pluck(tr, x0, h, f, { drag = 0.14, damp = 1.25, hfn = null } = {}) {
+  const b = [];
+  for (let n = 1; n <= NM; n++) b.push(2 * h * Math.sin(n * Math.PI * x0) / (n * n * Math.PI * Math.PI * x0 * (1 - x0)));
+  return { tr, x0, h, f, drag, damp, b, hfn };
+}
+function stringDisp(plucks, t, out) {
+  out.fill(0);
+  for (const p of plucks) {
+    if (t < p.tr - p.drag) continue;
+    if (t < p.tr) {
+      const hh = p.hfn ? p.hfn(t) : p.h * eOut((t - (p.tr - p.drag)) / p.drag);
+      for (let i = 0; i < GN; i++) out[i] += hh * tri(clamp(i * GSTEP / SL), p.x0);
+    } else {
+      const tau = t - p.tr;
+      for (let n = 1; n <= NM; n++) {
+        const g = p.damp * (1 + 0.45 * (n - 1));
+        const c = p.b[n - 1] * Math.cos(TAU * n * p.f * tau) * Math.exp(-g * tau);
+        if (Math.abs(c) < 0.02) continue;
+        const s = SINT[n - 1];
+        for (let i = 0; i < GN; i++) out[i] += c * s[i];
+      }
+    }
+  }
+  return out;
+}
+function dispAt(arr, x) {
+  const fi = (x - XL) / GSTEP;
+  if (fi <= 0 || fi >= GN - 1) return 0;
+  const i = Math.floor(fi), k = fi - i;
+  return arr[i] * (1 - k) + arr[i + 1] * k;
+}
+
+// ---------- HUD ----------
+function mono(txt, x, y, col, align = 'left', size = 24, alpha = 1) {
+  ctx.globalAlpha = alpha;
+  ctx.font = `500 ${size}px ${MONO}`; ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(txt, x, y);
+  ctx.globalAlpha = 1; ctx.textAlign = 'left';
+}
+function thumb(x, y, a, press = 1) {
+  if (a <= 0.01) return;
+  ctx.save(); ctx.globalAlpha = a;
+  const r = 66 - 8 * press;
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+function ruler(x, y0, y1, col, label) {   // dimension line beside a stretched word
+  ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.globalAlpha = 0.9;
+  ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1);
+  ctx.moveTo(x - 14, y0); ctx.lineTo(x + 14, y0); ctx.moveTo(x - 14, y1); ctx.lineTo(x + 14, y1); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.save(); ctx.translate(x - 18, (y0 + y1) / 2); ctx.rotate(-Math.PI / 2);
+  mono(label, 0, 0, col, 'center', 24);
+  ctx.restore();
+}
+function tc(t) {
+  const f = Math.min(899, Math.round(t * 60));
+  const s = Math.floor(f / 60), fr = f % 60;
+  return `00:${String(s).padStart(2, '0')}:${String(fr).padStart(2, '0')}`;
+}
+
+// ---------- assets (built after fonts) ----------
+let A = null;
+const NOTES = [['E2', 82.41], ['A2', 110.0], ['D3', 146.83], ['G3', 196.0], ['B3', 246.94], ['E4', 329.63]];
+const HERO = ['YOUR', 'THUMB', 'IS', 'ON', 'A', 'STRING.'];
+const ROWY = [470, 700, 930, 1160, 1390, 1620];
+const STAY = ['STAY', 'A', 'LITTLE', 'LONGER.'];
+let STRINGS = null, PL_STOP = null;
+const DISP = Array.from({ length: 7 }, () => new Float32Array(GN));
+
+function build() {
+  A = {
+    stop: makeWord('STOP', { w: 940, cap: 330, color: C.cream }),
+    good: makeWord('GOOD.', { w: 940, cap: 300, color: C.ink }),
+    notSoFast: makeWord('NOT SO FAST.', { w: 760, cap: 78, color: C.cream }),
+    scroll: makeWord('NOW YOU MAY SCROLL.', { w: 820, cap: 60, color: C.ink }),
+    stay: STAY.map((s, i) => makeWord(s, { w: 960, cap: [300, 300, 210, 170][i], color: C.ink })),
+    hero: HERO.map(s => ({
+      cream: makeWord(s, { w: 880, cap: 160, color: C.cream }),
+      coral: makeWord(s, { w: 880, cap: 160, color: C.coral }),
+      mint: makeWord(s, { w: 880, cap: 160, color: C.mint }),
+    })),
+  };
+  // STAY stack layout
+  const gap = 46;
+  let total = A.stay.reduce((s, w) => s + w.cap, 0) + gap * 3, y = 960 - total / 2;
+  A.stayBase = [];
+  y = 960 - total / 2 + 20;
+  for (let i = 0; i < 4; i++) { y += A.stay[i].cap; A.stayBase[i] = y; y += gap; }
+
+  // hero plucks
+  const f = NOTES.map(n => n[1] / 40);
+  const pos = [0.3, 0.68, 0.44, 0.6, 0.36, 0.55];
+  STRINGS = ROWY.map((y, i) => {
+    const pl = [];
+    pl.push(pluck(6.0 + 0.36 * i, pos[i], [120, 110, 125, 105, 120, 100][i], f[i], { drag: 0.16 }));
+    pl.push(pluck(8.25 + 0.055 * i, 0.64, 75, f[i], { drag: 0.06, damp: 1.0 }));          // strum down
+    pl.push(pluck(8.85 + 0.055 * (5 - i), 0.36, -70, f[i], { drag: 0.06, damp: 1.0 }));   // strum up
+    // gather: the thumb sweeps down at x=540 and collects every string into a V
+    const H0 = GATHER_Y1 - y;
+    pl.push(pluck(GATHER_REL, 0.5, H0, f[i] * 1.4, { drag: GATHER_REL - 9.35, damp: 2.2, hfn: t => clamp(gatherY(t) - y, 0, H0) }));
+    return pl;
+  });
+  // STOP pluck (1.9 → 2.55)
+  PL_STOP = [pluck(2.55, 0.5, 520, 2.3, { drag: 0.62, damp: 1.4 })];
+}
+const GATHER_Y0 = 360, GATHER_Y1 = 1760, GATHER_REL = 10.2;
+function gatherY(t) { return lerp(GATHER_Y0, GATHER_Y1, eIO(prog(t, 9.4, 10.15))); }
+
+// ---------- scenes ----------
+const STOP_BASE = 1130;   // baseline of STOP at rest
+function stopRest() { return { top: STOP_BASE - A.stop.base, bot: STOP_BASE - A.stop.base + A.stop.h }; }
+
+function nextCard(y, label) {   // the next post peeking up from below
+  ctx.fillStyle = C.ink;
+  ctx.beginPath(); ctx.roundRect(24, y, W - 48, H, 36); ctx.fill();
+  mono(label, 64, y + 74, C.cream, 'left', 24, 0.8);
+  ctx.fillStyle = 'rgba(246,240,228,0.16)';
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.roundRect(64, y + 120 + i * 58, [820, 640, 720][i], 30, 15); ctx.fill(); }
+}
+
+function sceneStop(t) {   // 0 – 3.2
+  ctx.fillStyle = C.violet; ctx.fillRect(0, 0, W, H);
+  const r = stopRest();
+  let hud = 'HOLD · TENSION 0.00';
+  if (t < 1.9) {
+    // flick up, refused
+    const D = 650;
+    let d;
+    if (t < 0.12) d = 0;
+    else if (t < 0.55) d = D * eOut(prog(t, 0.12, 0.55));
+    else d = D * sp(t - 0.55, 2.6, 0.2);
+    const top = r.top - d;
+    // next post peeks from the bottom, then is pulled back with the word
+    const peek = Math.max(0, d) * 0.5;
+    if (peek > 1) nextCard(H + 24 - peek, 'NEXT REEL ↑');
+    warpRows(A.stop, 540, top, r.bot);
+    const k = (r.bot - top) / A.stop.h;
+    if (k > 1.08) ruler(1036, top + A.stop.pad, r.bot - A.stop.pad - (A.stop.h - A.stop.base - A.stop.pad), C.mint, `${(k).toFixed(2)}×`);
+    // thumb
+    if (t < 0.55) thumb(540, 860 - d, 1, 1);
+    else thumb(540, 860 - D - (t - 0.55) * 300, 1 - prog(t, 0.55, 0.72), 0);
+    // caption
+    if (t > 0.78) {
+      const s = 1 - 0.45 * sp(t - 0.78, 3, 0.22);
+      const a = 1 - prog(t, 1.78, 1.9);
+      drawAt(A.notSoFast, 540, 1330, 1 / Math.sqrt(Math.max(s, 0.3)), s, a);
+    }
+    hud = t < 0.12 ? 'HOLD · TENSION 0.00' : t < 0.55 ? `FLICK ↑ · TENSION ${(k - 1).toFixed(2)}` : 'FLICK ↑ · REFUSED';
+  } else {
+    // pluck the word like a string
+    const disp = stringDisp(PL_STOP, t, DISP[6]);
+    const fall = t > 2.95 ? 0.5 * 16000 * Math.pow(t - 2.95, 2) : 0;
+    const sy = t > 2.95 ? 1 + Math.min(16000 * (t - 2.95) / 5000, 1.2) : 1;
+    if (sy === 1) warpCols(A.stop, 540, STOP_BASE, x => dispAt(disp, x));
+    else {
+      ctx.save(); ctx.translate(0, STOP_BASE + fall); ctx.scale(1, sy); ctx.translate(0, -STOP_BASE);
+      warpCols(A.stop, 540, STOP_BASE, x => dispAt(disp, x));
+      ctx.restore();
+    }
+    // the string the word hangs on (faint)
+    ctx.strokeStyle = 'rgba(246,240,228,0.5)'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < GN; i += 2) { const x = XL + i * GSTEP; const y = STOP_BASE + 20 + disp[i] + fall; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    const hh = t < 2.55 ? PL_STOP[0].h * eOut(prog(t, 1.93, 2.55)) : 0;
+    const ta = t < 2.55 ? prog(t, 1.82, 1.93) : 1 - prog(t, 2.55, 2.7);
+    thumb(540, 975 + (t < 2.55 ? hh : 520 + (t - 2.55) * 400), ta, t < 2.55 ? 1 : 0);
+    hud = t < 2.55 ? `PLUCK · ${hh.toFixed(0)} PX` : 'TWANG · 2.30 HZ';
+  }
+  return hud;
+}
+
+function drawStay(t) {   // coral page with the dropping stack (drawn into current ctx)
+  ctx.fillStyle = C.coral; ctx.fillRect(0, 0, W, H);
+  const g = 14000;
+  for (let i = 0; i < 4; i++) {
+    const tl = 3.15 + 0.25 * (3 - i), by = A.stayBase[i], w = A.stay[i];
+    const dist = by + 60;
+    const tf = Math.sqrt(2 * dist / g);
+    if (t < tl - tf) continue;
+    if (t < tl) {
+      const dt = tl - t, y = by - 0.5 * g * dt * dt, v = g * dt;
+      const sy = 1 + Math.min(v / 5000, 0.9);
+      drawAt(w, 540, y, 1 / Math.sqrt(sy), sy);
+    } else {
+      // land: squash and ring; later landings jolt the rows already sitting
+      let s = 1 - 0.38 * sp(t - tl, 3.2, 0.24);
+      for (let j = 0; j < i; j++) { const tj = 3.15 + 0.25 * (3 - j); if (t > tj) s -= 0.07 * Math.max(0, sp(t - tj, 4, 0.3)); }
+      s = Math.max(s, 0.4);
+      drawAt(w, 540, by, 1 / Math.sqrt(s), s);
+    }
+  }
+}
+
+let OFF = null, OFFX = null;
+function sceneStay(t) {   // 2.95 – 5.75
+  if (t < 4.62) {
+    // coral page drops in over the violet one
+    const edge = H * eIn(prog(t, 2.95, 3.18));
+    if (t < 3.18) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, edge); ctx.clip();
+      drawStay(t); ctx.restore();
+    } else drawStay(t);
+    return t < 4.0 ? `STAY · g = 14000 PX/S²` : 'STAY · 4 ROWS LANDED';
+  }
+  // pull to refresh: render the page, squash it downward, a spinner in the gap
+  const real = ctx;
+  ctx = OFFX; ctx.setTransform(1, 0, 0, 1, 0, 0); drawStay(t); ctx = real;
+  const pullEnd = 5.4;
+  let d = t < pullEnd ? 640 * eOut(prog(t, 4.62, pullEnd)) : lerp(640, H + 40, eIn(prog(t, pullEnd, 5.72)));
+  ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, H);
+  if (d < H) {
+    const spr = { cv: OFF, w: W, h: H, base: 0, pad: 0 };
+    warpRows(spr, 540, d, H);
+  }
+  // spinner
+  const pr = clamp(d / 640);
+  const n = Math.floor(pr * 12 + 0.001);
+  const sy = Math.min(d / 2, 960), rot = t > pullEnd ? (t - pullEnd) * TAU * 1.6 : 0;
+  spinner(540, sy, n, rot, 1);
+  thumb(540, 560 + Math.min(d, 640), t < pullEnd ? prog(t, 4.5, 4.62) : 1 - prog(t, pullEnd, pullEnd + 0.15), t < pullEnd ? 1 : 0);
+  return t < pullEnd ? `PULL TO REFRESH · ${Math.round(pr * 100)}%` : 'REFRESHING';
+}
+function spinner(x, y, n, rot, a, r = 40) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = a;
+  ctx.strokeStyle = C.mint; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const an = -Math.PI / 2 + i * TAU / 12;
+    ctx.globalAlpha = a * (0.35 + 0.65 * (i + 1) / 12);
+    ctx.beginPath(); ctx.moveTo(Math.cos(an) * r * 0.55, Math.sin(an) * r * 0.55); ctx.lineTo(Math.cos(an) * r, Math.sin(an) * r); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function sceneStrings(t) {   // 5.72 – 10.6
+  ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, H);
+  // the spinner settles into the HUD dot
+  if (t < 6.0) {
+    const k = prog(t, 5.72, 6.0);
+    spinner(540, lerp(960, 960, k), 12, (t - 5.4) * TAU * 1.6, 1 - k, 40 * (1 - k * 0.7));
+  }
+  let hud = '6 STRINGS · E A D G B E';
+  for (let i = 0; i < 6; i++) {
+    const y = ROWY[i];
+    const disp = stringDisp(STRINGS[i], t, DISP[i]);
+    // the string draws in from the left peg
+    const draw = eOut(prog(t, 5.6 + 0.05 * i, 6.0 + 0.05 * i));
+    if (draw <= 0) continue;
+    const xEnd = lerp(XL, XR, draw);
+    ctx.strokeStyle = C.cream; ctx.lineWidth = lerp(6, 2.2, i / 5);
+    ctx.beginPath();
+    for (let j = 0; j < GN; j += 2) {
+      const x = XL + j * GSTEP; if (x > xEnd) break;
+      const yy = y + disp[j]; j ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy);
+    }
+    ctx.stroke();
+    // pegs
+    ctx.fillStyle = C.cream;
+    ctx.beginPath(); ctx.arc(XL, y, 7, 0, TAU); ctx.fill();
+    if (draw > 0.98) { ctx.beginPath(); ctx.arc(XR, y, 7, 0, TAU); ctx.fill(); }
+    mono(`${NOTES[i][0]} · ${NOTES[i][1].toFixed(2)} HZ`, XL + 8, y + 40, C.cream, 'left', 22, 0.55 * draw);
+    // the word appears when its string is first grabbed
+    const p0 = STRINGS[i][0];
+    const ap = prog(t, p0.tr - p0.drag, p0.tr - p0.drag + 0.1);
+    if (ap > 0) {
+      const W3 = A.hero[i];
+      const off = x => dispAt(disp, x);
+      warpCols(W3.cream, 540, y - 14, off, ap);
+      // flash on the latest pluck
+      let fc = 0, fm = 0;
+      for (let q = 0; q < 3; q++) {
+        const p = STRINGS[i][q];
+        if (t >= p.tr) { const e = Math.exp(-(t - p.tr) * 3.2); if (q === 0) fc = Math.max(fc, e); else fm = Math.max(fm, e); }
+        else if (t > p.tr - p.drag) { if (q === 0) fc = 1; else fm = 1; }
+      }
+      if (fc > 0.02) warpCols(W3.coral, 540, y - 14, off, fc * ap);
+      if (fm > 0.02) warpCols(W3.mint, 540, y - 14, off, fm);
+    }
+  }
+  // thumb choreography
+  const pl = STRINGS.map(s => s[0]);
+  if (t < 8.0) {
+    let tx = 540, ty = 380, ta = prog(t, 5.7, 5.84), press = 0;
+    for (let i = 0; i < 6; i++) {
+      const p = pl[i], g0 = p.tr - p.drag;
+      const px = XL + p.x0 * SL, py = ROWY[i];
+      if (t >= g0 && t < p.tr) { tx = px; ty = py + p.h * eOut((t - g0) / p.drag); press = 1; }
+      else if (t >= p.tr) {
+        const nx = i < 5 ? XL + pl[i + 1].x0 * SL : 700, ny = i < 5 ? ROWY[i + 1] : ROWY[0] - 60;
+        const ng = i < 5 ? pl[i + 1].tr - pl[i + 1].drag : 8.15;
+        const k = eIO(prog(t, p.tr, ng));
+        tx = lerp(px, nx, k); ty = lerp(py + p.h, ny, k); press = 0;
+      } else if (i === 0) { tx = px; ty = lerp(380, py, eIO(prog(t, 5.7, g0))); }
+    }
+    thumb(tx, ty, ta, press);
+    let cur = 0; for (let i = 0; i < 6; i++) if (t >= pl[i].tr - pl[i].drag) cur = i;
+    hud = t < pl[0].tr - pl[0].drag ? '6 STRINGS · E A D G B E' : `PLUCK ${NOTES[cur][0]} · ${NOTES[cur][1].toFixed(2)} HZ`;
+  } else if (t < 9.35) {
+    // strum down at x=700, back up at x=400
+    let tx, ty;
+    if (t < 8.6) { const k = prog(t, 8.15, 8.6); tx = lerp(700, 680, k); ty = lerp(ROWY[0] - 60, ROWY[5] + 90, eIO(k)); }
+    else { const k = prog(t, 8.7, 9.2); tx = 400; ty = lerp(ROWY[5] + 90, ROWY[0] - 60, eIO(k)); }
+    thumb(tx, ty, 1, 0.3);
+    hud = t < 8.7 ? 'STRUM ↓ · E MAJOR-ISH' : 'STRUM ↑';
+  } else {
+    const gy = gatherY(t);
+    thumb(540, gy, t < GATHER_REL ? 1 : 1 - prog(t, GATHER_REL, GATHER_REL + 0.12), t < GATHER_REL ? 1 : 0);
+    hud = t < GATHER_REL ? `GATHER · ${ROWY.filter(y => gy > y).length} / 6` : 'RELEASE';
+  }
+  return hud;
+}
+
+function goodPage(t, oy) {   // mint page with GOOD. ; oy = page offset (scrolling up)
+  ctx.fillStyle = C.mint; ctx.fillRect(0, oy, W, H);
+  const gb = 1000;
+  const g = 15000, tl = 10.86, dist = gb + 80, tf = Math.sqrt(2 * dist / g);
+  const top0 = gb - A.good.base, bot0 = top0 + A.good.h;
+  if (t >= tl - tf) {
+    if (t < tl) {
+      const dt = tl - t, y = gb - 0.5 * g * dt * dt, sy = 1 + Math.min(g * dt / 5000, 0.9);
+      drawAt(A.good, 540, y + oy, 1 / Math.sqrt(sy), sy);
+    } else if (t < 11.85) {
+      const s = Math.max(0.4, 1 - 0.4 * sp(t - tl, 3, 0.22));
+      drawAt(A.good, 540, gb + oy, 1 / Math.sqrt(s), s);
+    } else {
+      // thumb grabs the top and pulls; after release the stretch relaxes as the page leaves
+      const pull = t < 12.3 ? 560 * eOut(prog(t, 11.9, 12.3)) : 560 * sp(t - 12.3, 2.2, 0.35);
+      warpRows(A.good, 540, top0 - pull + oy, bot0 + oy);
+    }
+  }
+  if (t > 11.12) {
+    const s = Math.max(0.3, 1 - 0.5 * sp(t - 11.12, 3.2, 0.25));
+    drawAt(A.scroll, 540, 1240 + oy, 1 / Math.sqrt(s), s);
+  }
+  mono('YOU STAYED 10.86 SECONDS.', 540, 1330 + oy, C.ink, 'center', 26, prog(t, 11.3, 11.45) * 0.8);
+}
+function stopPage(t, oy, vel) {   // violet page arriving from below with STOP
+  ctx.fillStyle = C.violet; ctx.fillRect(0, oy, W, H);
+  const r = stopRest();
+  // inertia: the word's bottom lags behind its top while the page moves
+  const k = clamp(1 + vel / 9000 + (t > 12.9 ? 0.16 * Math.sin(TAU * 2.4 * (t - 12.9)) * Math.exp(-2.2 * (t - 12.9)) : 0), 0.55, 1.9);
+  warpRows(A.stop, 540, r.top + oy, r.top + oy + A.stop.h * k);
+}
+let SCROLL_V = 0;
+function scrollF(t) { return H * spTo(t - 12.3, 1.35, 0.62, 5.2); }
+
+function sceneEnd(t) {   // 10.2 – 15
+  if (t < 10.62) {
+    sceneStrings(t);
+    const k = eIn(prog(t, GATHER_REL, 10.6));
+    ctx.save(); ctx.beginPath(); ctx.arc(540, GATHER_Y1, k * 2250, 0, TAU); ctx.clip();
+    goodPage(t, 0); ctx.restore();
+    return 'RELEASE';
+  }
+  if (t < 12.3) {
+    goodPage(t, 0);
+    if (t > 11.7) {
+      const pull = t < 12.3 ? 560 * eOut(prog(t, 11.9, 12.3)) : 0;
+      thumb(540, 1000 - A.good.base + A.good.pad + 60 - pull, prog(t, 11.7, 11.82), t > 11.9 ? 1 : 0.4);
+    }
+    return t < 11.9 ? 'GOOD.' : 'FLICK ↑ · ALLOWED';
+  }
+  const F = scrollF(t);
+  const v = (scrollF(t + 1 / 120) - scrollF(t - 1 / 120)) * 60;
+  goodPage(t, -F);
+  stopPage(t, H - F, v);
+  thumb(540, 1000 - A.good.base + 60 - 560 - (t - 12.3) * 900, 1 - prog(t, 12.3, 12.45), 0);
+  // the next press: the thumb comes back onto STOP
+  { const k = eIO(prog(t, 13.6, 14.6)); thumb(lerp(760, 540, k), lerp(1560, 860, k), prog(t, 13.6, 13.85), prog(t, 14.45, 14.6)); }
+  return t < 13.6 ? 'NEXT REEL ↑' : 'HOLD · TENSION 0.00';
+}
+
+function hudColor(t) {
+  if (t < 2.95) return C.cream;
+  if (t < 4.62) return t < 3.1 ? C.cream : C.ink;
+  if (t < 10.4) return C.cream;
+  if (t < 12.3) return C.ink;
+  return scrollF(t) > H * 0.5 ? C.cream : C.ink;
+}
+
+function render(t) {
+  ctx = MAIN;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  let hud;
+  if (t < 2.95) hud = sceneStop(t);
+  else if (t < 5.72) {
+    if (t < 3.2) { sceneStop(t); }
+    hud = sceneStay(t);
+  }
+  else if (t < GATHER_REL) hud = sceneStrings(t);
+  else hud = sceneEnd(t);
+  const hc = hudColor(t);
+  mono('REEL — 055', 48, 92, hc, 'left', 26);
+  mono('TWANG', 540, 92, hc, 'center', 26);
+  mono('Claude', W - 48, 92, hc, 'right', 26);
+  mono(hud, 48, H - 72, hc, 'left', 24);
+  mono(tc(t), W - 48, H - 72, hc, 'right', 24);
+}
+
+(async () => {
+  await document.fonts.load(`800 100px ${DISPLAY}`);
+  await document.fonts.load(`500 24px ${MONO}`);
+  await document.fonts.ready;
+  OFF = document.createElement('canvas'); OFF.width = W; OFF.height = H; OFFX = OFF.getContext('2d');
+  build();
+  window.__seek = t => render(clamp(t, 0, 14.99999));
+  if (!location.search.includes('render')) {
+    const t0 = performance.now();
+    const loop = now => { render(((now - t0) / 1000) % 15); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  } else render(0);
+})();
+</script>
+</body>
+</html>

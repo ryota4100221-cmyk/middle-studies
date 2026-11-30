@@ -2127,5 +2127,45 @@
     "review": "1周目：0.3秒でフェード中のヘッダーとHUDの左上ラベルが重なる／縦の場面（4〜6秒）で2本の柱が右に寄って水色の面が空く→ラベルはヘッダーが消えてから出し、柱を中央へ寄せた（見せ場の7段は撮る前の試し撮りでHUDに掛かっていたので面と行間を縮めた）。2周目：0.3秒でHUDの出だしがSCROLLと重なる／社名の柱が下端に寄りすぎ→HUDの出を0.42秒からにし、柱を上げた。3周目：屏風の途中でHUDの色が背景と同化する／ジッパーで最下段の蛇腹の段差がHUDに届く→HUDの色を0.3秒先の背景色で選び、見せ場の行の斜め投影を0.35→0.26に浅くした。4周目：直すことなし。許容した差：場面の境目で紙帯がいったん小さな束になる（0.95秒・3.8秒・6.2秒）のは畳んで開く呼吸として残した。",
     "condition": "case-values",
     "slot": "2026-11-28"
+  },
+  {
+    "id": "055",
+    "slug": "twang",
+    "title": "Twang",
+    "date": "2026-11-30",
+    "concept": "縦9:16で、リールを親指で流そうとする手つきそのものを、ゴムと弦のように伸びる文字で受け止めた。0秒目は紫の地に STOP と親指の打点だけで、0.12秒に親指が上へ弾くと STOP の上端だけが連れて行かれて3倍に伸び、下から次のリールが覗くが、0.55秒に放されてばねで戻り NOT SO FAST. と出る。2秒目には STOP を弦として真ん中を引き下げて弾き、三角の初期形のフーリエ級数で揺れたまま落ちていく。見せ場は6〜10.2秒：YOUR / THUMB / IS / ON / A / STRING. の6行がギターの6弦（E2〜E4の周波数比）になり、親指が1本ずつ弾き、上下にストロークし、最後に6本をまとめて引き下げてV字に束ねて放す。ミントの GOOD. を上へ弾くと今度は本当にスクロールして、次に来るのが慣性で伸び縮みする STOP＝0秒目。",
+    "video": "https://ryota4100221-cmyk.github.io/middle-studies-reel/055_twang.mp4",
+    "techniques": [
+      "row-band-rubber-stretch-of-type",
+      "column-band-string-displacement-of-type",
+      "plucked-string-fourier-modes-from-triangle",
+      "mode-dependent-damping",
+      "guitar-tuning-frequency-ratios",
+      "thumb-gesture-choreography",
+      "velocity-squash-and-stretch-drops",
+      "pull-to-refresh-squash-with-spinner",
+      "feed-scroll-spring-with-initial-velocity",
+      "inertial-lag-stretch-on-scroll"
+    ],
+    "look": {
+      "palette": [
+        "#5b2bff",
+        "#121014",
+        "#f6f0e4",
+        "#ff6b4a",
+        "#7df0c5"
+      ],
+      "type": [
+        "Bricolage Grotesque 800",
+        "JetBrains Mono 500"
+      ],
+      "structure": "vertical, one feed of four pages scrolled by a thumb / violet STOP with the thumb on it (0 s) → flick up, the top of STOP is dragged 3× tall while the next reel peeks from below, released, springs back, NOT SO FAST. (0.12–1.9 s) → STOP plucked down at the centre like a string, twangs and drops out (1.9–3.1 s) → coral page falls in, LONGER. / LITTLE / A / STAY land bottom-up with squash (3–4.6 s) → pull to refresh squashes the page into the bottom, spinner (4.6–5.7 s) → ink: six strings E A D G B E carrying YOUR THUMB IS ON A STRING., plucked one by one, strummed down and up (hero 6–9.3 s) → the thumb sweeps down gathering all six into a V and lets go, mint circle (9.4–10.6 s) → GOOD. / NOW YOU MAY SCROLL. → thumb flicks GOOD. up, the feed really scrolls, the violet STOP page arrives stretching with inertia and settles, the thumb returns = frame 0",
+      "renderer": "canvas2d"
+    },
+    "review_rounds": 3,
+    "review": "1周目：STAY の行が上から順に落ちるため、落下中の行が着地済みの行を突き抜けて重なっていた→下の行から着地させた。最後の STOP が13秒で止まり14.35秒まで1.3秒以上静止していた→到着後にゼリーの揺れ戻しを足し、親指が下から戻る動きにした。ストロークの振幅120pxで行どうしが重なった→75/70pxに。2周目：0.5/1.5/3秒を等倍で確認、0.5秒の伸びた STOP の輪郭に3px帯の段差→帯を2pxに。3周目：等倍の切り出しで段差が気にならないことを確認。許容した差：9.4〜10.2秒の束ねる場面では上の行の字が重なって読めないが、引き絞りの見せ場として残した。",
+    "condition": "vertical",
+    "format": "vertical",
+    "slot": "2026-11-30"
   }
 ]
