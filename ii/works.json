@@ -1110,5 +1110,40 @@
       ]
     },
     "use": "雑貨・インテリア・ギフトのブランドの FV や季節の特集に。左の紺の闇に白抜きの見出し、右の藤に本文を置ける"
+  },
+  {
+    "id": "036",
+    "slug": "column",
+    "title": "COLUMN",
+    "title_ja": "柱",
+    "date": "2026-12-04",
+    "track": "FORM",
+    "concept": "鏡面に磨いた鋼の帯が、傾きながららせんに巻き上がる柱。下から2巻き目だけが右へ大きく舌のように流れる。見どころは、帯の下面に白く映る舗装と、側面で波打つ庭の緑と赤い屋根の映り込み。",
+    "source": {
+      "url": "https://dist.phillips.com/website/articles/151_002_s600x0.jpg",
+      "took": "光：快晴の屋外・太陽は柱の上端の真裏（逆光の滲み）で、照明は空と周囲の映り込みそのもの / 素材：鏡面研磨のステンレス・層の縁ごとに明暗が反転する / 構図：4:5 縦・低い位置から強く見上げ、柱は天地いっぱい・右下へ大きく張り出す層が1つ / 色：青空6割・葉の緑2割・鏡面の銀と映り込みの緑/赤2割"
+    },
+    "look": {
+      "track": "FORM",
+      "palette_family": "sky-blue-foliage-chrome",
+      "background": "outdoor-sky-environment",
+      "lighting": "hdri-backlit-sun",
+      "lens": "normal",
+      "aspect": "4:5",
+      "material": "mirror-polished-steel"
+    },
+    "review_rounds": 53,
+    "nights": 2,
+    "indep": 4,
+    "film": {
+      "sec": 12.0,
+      "shots": [
+        "マクロ",
+        "スライド",
+        "押し込み",
+        "決め"
+      ]
+    },
+    "use": "ブランドサイトや展示の告知の FV に。上の青空の広い余白に見出しを置ける"
   }
 ]
