@@ -2167,5 +2167,49 @@
     "condition": "vertical",
     "format": "vertical",
     "slot": "2026-11-30"
+  },
+  {
+    "id": "056",
+    "slug": "drape",
+    "title": "Drape",
+    "date": "2026-12-04",
+    "concept": "縦9:16で、骨色の床から文字が浮き、上から投げ込まれた布がその凹凸だけで字を読ませる。0秒目はウルトラマリンの布が SHH. の上に滑り込む瞬間で、トマト・レモン・ピンクの布が四方から投げ込まれ、KEEP THIS / UNDER / WRAPS. を順に隠しながら見せる。見せ場は7〜10秒：カメラが斜めに回り、ピンクの布が拍ごとに真空パックのように文字へ吸い付いて WRAPS. が立ち上がる。11秒から4枚を上から順に引き抜くと、床が布の色に染まって KEEP THIS UNDER WRAPS. の全文が浮かび、全文が沈んで SHH. だけが骨色に戻り、次の青が投げ込まれて0秒目へつながる。",
+    "video": "https://ryota4100221-cmyk.github.io/middle-studies-reel/056_drape.mp4",
+    "techniques": [
+      "verlet-cloth-simulation",
+      "heightfield-type-relief",
+      "cloth-hug-suction-on-obstacles",
+      "beat-synced-vacuum-wrap",
+      "layered-sheet-raster-collision",
+      "ordered-depth-cleared-sheet-passes",
+      "corner-grab-yank-riffle",
+      "floor-dye-reveal",
+      "orbiting-oblique-camera",
+      "seamless-loop-throw-in"
+    ],
+    "look": {
+      "palette": [
+        "#e6e0d4",
+        "#2a36ff",
+        "#ff4b2b",
+        "#ffd23a",
+        "#ff8fb4",
+        "#17161a"
+      ],
+      "type": [
+        "Bowlby One",
+        "DM Mono 500"
+      ],
+      "structure": "vertical, four sheets thrown onto a floor of rising type / ultramarine slides over SHH. (0 s) → tomato from the left over KEEP THIS (1.6 s) → lemon from below over UNDER (3.5 s) → pink from the top right over WRAPS. (5.4 s) → hero: the camera orbits at 38°, the pink sheet is vacuum-sucked onto WRAPS. on every beat (7–10.4 s) → the pile seen from above (10.4 s) → the four sheets are yanked off top-first in a riffle with a push-in (11.05–12.4 s) → the floor dyes tomato and KEEP THIS UNDER WRAPS. rises in full (12.3–13.8 s) → the sentence sinks, the floor returns to bone, SHH. rises, the next ultramarine is thrown in = frame 0",
+      "renderer": "three"
+    },
+    "review_rounds": 7,
+    "review": "1晩目（3周）：初期形のひずみで布が空中で縮む→可展なプリーツ＋剛体の傾きに。字が台地になって読めない→着地後に布を障害物へ吸い寄せる HUG を入れた。床の摩擦を上げて布が字から滑らないようにした。3晩目（4周）：独立レビュー5点の指摘（縦横の向きが不揃い・中盤が同じ構図・結末が0秒目と同じ）を受け、UNDER と WRAPS. を横組みに揃え、4枚を四方から投げ込む形にした。結末を「床に全文 KEEP THIS UNDER WRAPS.」に作り替えた。めくりで下の布が上の布を突き抜ける→深度を消して層の順に描き直す描画に変えた。見せ場の WRAPS. が畝にしか見えない→字間を空け、拍ごとに布を真空で吸い付かせ、光を手前へ回した。這う塊は染みに見えたので外した。KEEP・UNDER・WRAPS.・SHH. の字が布の端で切れる→字幅を絞り、着地位置を補正した。結末で色が消える（再レビューの指摘）→床を布のトマト色に染め、0秒目の前に骨色へ戻した。許容した差：布の縁のくしゃつき、0.5〜1.5秒の SHH. の上下に出る薄い霧（布の解像度10pxの限界）。",
+    "indep": 5.0,
+    "indep_note": "推移 5.0（2晩目の終わり）→5（3晩目の頭・同じ版）→5（横組み・四方投げ込み・全文の結末に作り替えた版）→5（床を染めた最終版）。最重の指摘：布の右端がギザギザに裂けて見え、SHH. の句点や KEEP THIS の影が布の外へはみ出して『布の下に文字がある』前提が崩れる。布の質感がビニールか粘土に見える。",
+    "condition": "vertical",
+    "format": "vertical",
+    "nights": 2,
+    "slot": "2026-12-04"
   }
 ]

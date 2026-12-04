@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>REEL — 056 DRAPE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=DM+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#e6e0d4;overflow:hidden}
+  #stage{position:fixed;left:0;top:0;width:1080px;height:1920px}
+  canvas{display:block}
+  .hud{position:fixed;font:500 21px/1 "DM Mono",monospace;letter-spacing:.06em;color:#17161a;background:#ece7dc;padding:7px 10px 6px;border-radius:3px;white-space:pre;pointer-events:none}
+  #tl{left:44px;top:40px} #tc{left:50%;top:40px;transform:translateX(-50%)} #tr{right:44px;top:40px;text-align:right}
+  #bl{left:44px;bottom:40px} #br{right:44px;bottom:40px;text-align:right}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<div class="hud" id="tl">REEL — 056</div><div class="hud" id="tc">DRAPE</div><div class="hud" id="tr">Claude</div>
+<div class="hud" id="bl"></div><div class="hud" id="br"></div>
+<script type="module">
+import * as THREE from 'three';
+window.__duration = 15;
+window.__format = 'vertical';
+window.__poster = 6.9;
+
+const W = 1080, H = 1920, FPS = 60, SUB = 4, DT = 1 / (FPS * SUB);
+const F0 = -18;                       // sim starts at t = -0.4 s
+// ---------- helpers ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const ease = t => { t = clamp(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const outBack = (t, s = 2.2) => { t = clamp(t); const u = t - 1; return 1 + (s + 1) * u * u * u + s * u * u; };
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- relief (the floor that rises) : grid of vertices every 4 px ----------
+const GS = 4, GX = W / GS + 1, GY = H / GS + 1;          // 271 × 481
+const Hf = new Float32Array(GX * GY);                    // current relief height
+const AMP = 105;
+const WORDS = [
+  { key: 'shh',  lines: ['SHH.'],          size: 380, maxw: 700, up: [-9, -9],  down: [1.62, 1.95] },
+  { key: 'keep', lines: ['KEEP', 'THIS'],  size: 300, maxw: 700, up: [2.28, 2.62], down: [3.55, 3.85] },
+  { key: 'under',lines: ['UNDER'], size: 262, maxw: 660, amp: 0.85, up: [4.18, 4.52], down: [5.45, 5.75] },
+  { key: 'wraps',lines: ['WRAPS.'], size: 236, maxw: 760, amp: 0.95, track: 0.16, up: [6.10, 6.45], down: [10.75, 11.05] },
+  { key: 'all',  lines: ['KEEP', 'THIS', 'UNDER', 'WRAPS.'], size: 260, maxw: 900, up: [12.25, 12.8], down: [13.80, 14.25] },
+];
+const letters = [];   // {word, k, n, x0,y0,w,h, data}
+function layoutWord(g, wd) {
+  const out = [], F = sz => `400 ${sz}px "Bowlby One"`;
+  if (wd.mode === 'stack') {                       // one letter per row (the vertical frame's own axis)
+    const chars = [...wd.lines.join('')], n = chars.length;
+    let size = Math.min(1480 / (n * 0.86), 400); g.font = F(size);
+    const lh = size * 0.86;
+    chars.forEach((ch, r) => out.push({ ch, cx: W / 2, cy: H / 2 + (r - (n - 1) / 2) * lh, size, rot: 0, w: g.measureText(ch).width }));
+  } else if (wd.mode === 'rot') {                  // the word turned 90°, reading bottom → top
+    const line = wd.lines[0]; g.font = F(100); let size = 100 * 1440 / g.measureText(line).width; g.font = F(size);
+    const full = g.measureText(line).width;
+    [...line].forEach((ch, ci) => { const pre = g.measureText(line.slice(0, ci)).width, w = g.measureText(ch).width; out.push({ ch, cx: W / 2 + 8, cy: H / 2 + full / 2 - pre - w / 2, size, rot: -Math.PI / 2, w }); });
+  } else {
+    g.font = F(wd.size); const TR = (wd.track ?? 0), wid = l => g.measureText(l).width * (1 + 0) + TR * g.measureText('M').width * (l.length - 1);
+    const maxw = Math.max(...wd.lines.map(wid));
+    const cap = wd.maxw ?? 790; let size = maxw > cap ? Math.floor(wd.size * cap / maxw) : wd.size; g.font = F(size);
+    const lh = size * 0.98, n = wd.lines.length;
+    wd.lines.forEach((line, r) => {
+      const em = g.measureText('M').width * TR, full = g.measureText(line).width + em * (line.length - 1);
+      [...line].forEach((ch, ci) => { const pre = g.measureText(line.slice(0, ci)).width + em * ci, w = g.measureText(ch).width; out.push({ ch, cx: W / 2 - full / 2 + pre + w / 2, cy: H / 2 + (r - (n - 1) / 2) * lh, size, rot: 0, w }); });
+    });
+  }
+  return out;
+}
+function buildRelief() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  WORDS.forEach((wd, wi) => {
+    const L = layoutWord(g, wd), total = L.length;
+    L.forEach((it, li) => {
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+      g.font = `400 ${it.size}px "Bowlby One"`; g.fillStyle = '#000';
+      g.translate(it.cx, it.cy); g.rotate(it.rot); g.fillText(it.ch, -it.w / 2, it.size * 0.36);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const R = Math.max(it.w, it.size * 0.8) * 0.62 + 24;
+      const bx0 = Math.max(1, Math.floor((it.cx - R) / GS)), bx1 = Math.min(GX - 2, Math.ceil((it.cx + R) / GS));
+      const by0 = Math.max(1, Math.floor((it.cy - R) / GS)), by1 = Math.min(GY - 2, Math.ceil((it.cy + R) / GS));
+      const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+      const img = g.getImageData(bx0 * GS - 2, by0 * GS - 2, bw * GS, bh * GS).data;
+      let m = new Float32Array(bw * bh);
+      for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) {
+        let s = 0; for (let yy = 0; yy < GS; yy++) for (let xx = 0; xx < GS; xx++) s += img[((j * GS + yy) * bw * GS + i * GS + xx) * 4 + 3];
+        m[j * bw + i] = s / (GS * GS * 255);
+      }
+      m = blur(blur(m, bw, bh, 1), bw, bh, 1);
+      for (let q = 0; q < m.length; q++) { const v = sstep(0.06, 0.92, m[q]); m[q] = Math.sqrt(v); }
+      letters.push({ wi, order: li, total, x0: bx0, y0: by0, w: bw, h: bh, data: m });
+    });
+  });
+}
+function blur(a, w, h, r) {
+  const t = new Float32Array(a.length), o = new Float32Array(a.length), n = 2 * r + 1;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let s = 0; for (let k = -r; k <= r; k++) s += a[j * w + clamp(i + k, 0, w - 1)]; t[j * w + i] = s / n; }
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let s = 0; for (let k = -r; k <= r; k++) s += t[clamp(j + k, 0, h - 1) * w + i]; o[j * w + i] = s / n; }
+  return o;
+}
+function wordAmp(wd, order, total, t) {
+  const st = (wd.up[1] - wd.up[0]) * 0.55 / Math.max(1, total - 1);
+  const u0 = wd.up[0] + order * st, u1 = u0 + (wd.up[1] - wd.up[0]) * 0.45;
+  const d0 = wd.down[0] + order * (wd.down[1] - wd.down[0]) * 0.4 / Math.max(1, total - 1), d1 = d0 + (wd.down[1] - wd.down[0]) * 0.6;
+  let a = outBack((t - u0) / (u1 - u0), 1.8);
+  if (t < u0) a = 0;
+  a *= 1 - ease((t - d0) / (d1 - d0));
+  return a;
+}
+function letterHop(t, i) {   // hero: on every beat a hop runs down the word, letter by letter
+  let e = 0;
+  for (let b = 0; b < 7; b++) { const u = t - (7.0 + b * 0.5) - i * 0.055; if (u > 0 && u < 0.32) e += Math.sin(u / 0.32 * Math.PI) * (b === 6 ? 0.55 : 0.42); }
+  return e;
+}
+function beatPulse(t) {   // hero: the thing under the sheets breathes on the beat (120 bpm)
+  if (t < 7.0 || t > 10.4) return 0;
+  const b = ((t - 7.0) / 0.5) % 1;
+  return Math.exp(-b * 7) * sstep(7.0, 7.4, t) * (1 - sstep(10.0, 10.4, t));
+}
+function crawler(t) {     // a lump that runs under the pile
+  return null;   // (the lump read as a stain — removed)
+  if (t < 7.6 || t > 10.2) return null;
+  const u = (t - 7.6) / 2.6, a = ease(u) * Math.PI * 2.6 + 1.2;
+  const env = sstep(7.6, 7.9, t) * (1 - sstep(9.9, 10.2, t));
+  return { x: W / 2 + Math.cos(a) * 250 + Math.sin(a * 2.0) * 40, y: H / 2 + Math.sin(a) * 520, h: 95 * env, r: 72 };
+}
+function updateRelief(t) {
+  Hf.fill(0);
+  const pulse = 1;
+  for (const L of letters) {
+    const wd = WORDS[L.wi];
+    let a = wordAmp(wd, L.order, L.total, t);
+    if (L.wi === 3) a *= 1 + letterHop(t, L.order);
+    if (L.wi === 0) a = t > 13.95 ? (t < 14.05 + L.order * 0.06 ? 0 : outBack((t - 14.05 - L.order * 0.06) / 0.42, 1.8)) : (t > 3 ? 0 : a);   // loop: SHH. rises again for frame 0
+    if (L.wi === 4 && t > 14.3) a = 0;
+    if (a <= 0.0005) continue;
+    const s = AMP * a * pulse * (wd.amp ?? 1);
+    for (let j = 0; j < L.h; j++) { const row = (L.y0 + j) * GX + L.x0; for (let i = 0; i < L.w; i++) { const v = L.data[j * L.w + i] * s; if (v > Hf[row + i]) Hf[row + i] = v; } }
+  }
+  const c = crawler(t);
+  if (c && c.h > 0.01) {
+    const gx = c.x / GS, gy = c.y / GS, R = Math.ceil(c.r * 2.2 / GS);
+    for (let j = Math.max(0, Math.floor(gy - R)); j <= Math.min(GY - 1, gy + R); j++) for (let i = Math.max(0, Math.floor(gx - R)); i <= Math.min(GX - 1, gx + R); i++) {
+      const dx = (i - gx) * GS, dy = (j - gy) * GS, v = c.h * Math.exp(-(dx * dx + dy * dy) / (2 * c.r * c.r));
+      if (v > Hf[j * GX + i]) Hf[j * GX + i] = v;
+    }
+  }
+}
+// world: x ∈ [-540,540] right, y ∈ [-960,960] up, z up from the floor
+function sampleH(x, y) {
+  const gx = (x + W / 2) / GS, gy = (H / 2 - y) / GS;
+  if (gx < 0 || gy < 0 || gx >= GX - 1 || gy >= GY - 1) return 0;
+  const i = gx | 0, j = gy | 0, fx = gx - i, fy = gy - j, k = j * GX + i;
+  return (Hf[k] * (1 - fx) + Hf[k + 1] * fx) * (1 - fy) + (Hf[k + GX] * (1 - fx) + Hf[k + GX + 1] * fx) * fy;
+}
+
+// ---------- sheets ----------
+const THICK = 4, SPACING = 10;
+const SHEETS = [
+  { name: 'ULTRAMARINE', color: '#2a36ff', w: 980, h: 1760, rot: -0.045, cx: 30, cy: -4,  start: -0.30, z0: 1100, vz: 1500, throw: [1500, 160], yank: 11.80, dir: [0.35, -1],  corner: [0, 0] },
+  { name: 'TOMATO',      color: '#ff4b2b', w: 960, h: 1720, rot: 0.06,  cx: -90, cy: 10,  start: 1.60,  z0: 1100, vz: 1500, throw: [-1500, 420], yank: 11.55, dir: [1, 0.35],  corner: [1, 0] },
+  { name: 'LEMON',       color: '#ffd23a', w: 950, h: 1700, rot: -0.085,cx: -6,  cy: -74, start: 3.50,  z0: 1100, vz: 1500, throw: [120, -2100], yank: 11.30, dir: [-1, 0.6],  corner: [0, 0] },
+  { name: 'PINK',        color: '#ff8fb4', w: 960, h: 1720, rot: 0.03,  cx: 40,  cy: 6,   start: 5.40,  z0: 1100, vz: 1500, throw: [1300, 1700], yank: 11.05, dir: [0.8, 1],   corner: [1, 0] },
+  { name: 'ULTRAMARINE', color: '#2a36ff', w: 980, h: 1760, rot: -0.045, cx: 116, cy: -4,  start: 14.70, z0: 1100, vz: 1500, throw: [1500, 160], yank: 99,    dir: [0, 1],    corner: [0, 0], loop: true },
+];
+SHEETS.forEach((S, k) => {
+  S.k = k; S.layer = S.loop ? 0 : k;
+  S.nx = Math.round(S.w / SPACING) + 1; S.ny = Math.round(S.h / SPACING) + 1; S.n = S.nx * S.ny;
+  S.sx = S.w / (S.nx - 1); S.sy = S.h / (S.ny - 1);
+  S.pos = new Float32Array(S.n * 3); S.prev = new Float32Array(S.n * 3); S.inv = new Float32Array(S.n).fill(1);
+  S.nrm = new Float32Array(S.n * 3);
+  S.alive = false;
+  // constraints
+  const C = [], add = (a, b, r, s) => C.push(a, b, r, s);
+  const id = (i, j) => j * S.nx + i, sx = S.sx, sy = S.sy, dg = Math.hypot(sx, sy);
+  for (let j = 0; j < S.ny; j++) for (let i = 0; i < S.nx; i++) {
+    if (i + 1 < S.nx) add(id(i, j), id(i + 1, j), sx, 1);
+    if (j + 1 < S.ny) add(id(i, j), id(i, j + 1), sy, 1);
+  }
+  for (let j = 0; j + 1 < S.ny; j++) for (let i = 0; i + 1 < S.nx; i++) { add(id(i, j), id(i + 1, j + 1), dg, 0.6); add(id(i + 1, j), id(i, j + 1), dg, 0.6); }
+  for (let j = 0; j < S.ny; j++) for (let i = 0; i < S.nx; i++) {
+    if (i + 2 < S.nx) add(id(i, j), id(i + 2, j), 2 * sx, 0.12);
+    if (j + 2 < S.ny) add(id(i, j), id(i, j + 2), 2 * sy, 0.12);
+  }
+  S.cA = new Int32Array(C.length / 4); S.cB = new Int32Array(C.length / 4); S.cR = new Float32Array(C.length / 4); S.cS = new Float32Array(C.length / 4);
+  for (let q = 0; q < C.length / 4; q++) { S.cA[q] = C[q * 4]; S.cB[q] = C[q * 4 + 1]; S.cR[q] = C[q * 4 + 2]; S.cS[q] = C[q * 4 + 3]; }
+  // grab set for the yank (a corner patch)
+  S.grab = [];
+  const ci = S.corner[0] ? S.nx - 1 : 0, cj = S.corner[1] ? S.ny - 1 : 0;
+  for (let j = 0; j < S.ny; j++) for (let i = 0; i < S.nx; i++) if (Math.hypot((i - ci) * sx, (j - cj) * sy) < 70) S.grab.push(id(i, j));
+  S.grab0 = null;
+  S.coverT = null;
+});
+// times each sheet is covered (by the next one landing) and revealed (next one yanked)
+for (let k = 0; k < 4; k++) { SHEETS[k].coverT = k < 3 ? SHEETS[k + 1].start + 0.85 : null; SHEETS[k].revealT = k < 3 ? SHEETS[k + 1].yank - 0.05 : null; }
+
+function initSheet(S) {
+  const r = mulberry32(1000 + (S.loop ? 0 : S.k) * 77);
+  const c = Math.cos(S.rot), s = Math.sin(S.rot);
+  // strain-free start: pleats along u (developable) + a rigid tilt about the sheet's x axis
+  const ph1 = r() * 6.28, z0 = S.z0 ?? 2300, A = S.pleatA ?? 12, kk = (2 * Math.PI) / (S.pleatL ?? 520), al = (r() - .5) * 0.16, om = 0 * r();
+  const U = new Float32Array(S.nx); let acc = 0;
+  for (let i = 0; i < S.nx; i++) { if (i) { const sm = (i - 0.5) * S.sx; acc += S.sx * Math.cos(Math.atan(A * kk * Math.cos(kk * sm + ph1))); } U[i] = acc; }
+  for (let i = 0; i < S.nx; i++) U[i] -= acc / 2;
+  for (let j = 0; j < S.ny; j++) for (let i = 0; i < S.nx; i++) {
+    const u = U[i], v0 = (S.ny - 1 - j) * S.sy - S.h / 2, v = v0 * Math.cos(al);
+    const q = (j * S.nx + i) * 3;
+    const T0 = S.throw || [0, 0], x = S.cx + u * c - v * s + T0[0], y = S.cy + u * s + v * c + T0[1];
+    const z = z0 + A * Math.sin(kk * i * S.sx + ph1) + v0 * Math.sin(al);
+    S.pos[q] = x; S.pos[q + 1] = y; S.pos[q + 2] = z;
+    const vz = (S.vz ?? 2500) + om * v0;
+    S.prev[q] = x + T0[0] / 0.42 * DT; S.prev[q + 1] = y + T0[1] / 0.42 * DT; S.prev[q + 2] = z + vz * DT;
+  }
+  S.alive = true; S.inv.fill(1); S.grab0 = null;
+}
+function mode(S, t) {
+  if (t < S.start) return 'off';
+  if (t > S.yank + 1.35) return 'gone';
+  if (S.coverT != null && t >= S.coverT && t < S.revealT) return 'follow';
+  return 'sim';
+}
+
+// lower-sheet raster (8px grid) so a falling sheet lands on the one below
+const RS = 8, RX = W / RS + 1, RY = H / RS + 1;
+const raster = new Float32Array(RX * RY);
+function buildRaster(k, t) {
+  raster.fill(0); let any = false;
+  for (const S of SHEETS) {
+    if (S.layer >= SHEETS[k].layer || S === SHEETS[k] || !S.alive) continue;
+    const m = mode(S, t); if (m !== 'sim' && m !== 'follow') continue;
+    any = true;
+    for (let p = 0; p < S.n; p++) {
+      const x = S.pos[p * 3], y = S.pos[p * 3 + 1], z = S.pos[p * 3 + 2];
+      const gi = Math.round((x + W / 2) / RS), gj = Math.round((H / 2 - y) / RS);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = gi + di, jj = gj + dj; if (ii < 0 || jj < 0 || ii >= RX || jj >= RY) continue;
+        const q = jj * RX + ii; if (z > raster[q]) raster[q] = z;
+      }
+    }
+  }
+  return any;
+}
+function sampleR(x, y) {
+  const gx = (x + W / 2) / RS, gy = (H / 2 - y) / RS;
+  if (gx < 0 || gy < 0 || gx >= RX - 1 || gy >= RY - 1) return 0;
+  const i = gx | 0, j = gy | 0, fx = gx - i, fy = gy - j, k = j * RX + i;
+  return Math.max(Math.max(raster[k], raster[k + 1]) * 0 + (raster[k] * (1 - fx) + raster[k + 1] * fx) * (1 - fy) + (raster[k + RX] * (1 - fx) + raster[k + RX + 1] * fx) * fy, 0);
+}
+
+function computeNormals(S) {
+  const P = S.pos, N = S.nrm, nx = S.nx, ny = S.ny;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = (j * nx + Math.min(nx - 1, i + 1)) * 3, b = (j * nx + Math.max(0, i - 1)) * 3;
+    const c = (Math.max(0, j - 1) * nx + i) * 3, d = (Math.min(ny - 1, j + 1) * nx + i) * 3;   // j-1 is "up" (v grows as j shrinks)
+    const ux = P[a] - P[b], uy = P[a + 1] - P[b + 1], uz = P[a + 2] - P[b + 2];
+    const vx = P[c] - P[d], vy = P[c + 1] - P[d + 1], vz = P[c + 2] - P[d + 2];
+    let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    const l = Math.hypot(x, y, z) || 1, q = (j * nx + i) * 3;
+    N[q] = x / l; N[q + 1] = y / l; N[q + 2] = z / l;
+  }
+}
+
+function yankHandle(S, t) {          // displacement of the grabbed corner
+  const u = t - S.yank;
+  const ant = Math.sin(clamp(u / 0.12) * Math.PI) * 1;     // anticipation lift
+  const e = clamp((u - 0.06) / 0.62);
+  const travel = Math.pow(e, 2.1) * 3400;
+  const d = Math.hypot(S.dir[0], S.dir[1]);
+  return [S.dir[0] / d * travel - S.dir[0] / d * 30 * ant, S.dir[1] / d * travel - S.dir[1] / d * 30 * ant, 60 * ant + Math.pow(e, 1.6) * 1500];
+}
+
+let HUG0 = 0.32, FR = 0.55;
+const CAERO = 1.0 * DT, DAMP = 0.9992, G = -6000 * DT * DT;
+function stepSheet(S, t, useR) {
+  const P = S.pos, Q = S.prev, inv = S.inv;
+  const yanking = t >= S.yank;
+  const HUG = HUG0 + 0.38 * sstep(7.0, 7.5, t) * (1 - sstep(10.3, 10.7, t)) * (S.k === 3 ? 1 : 0);
+  if (yanking && !S.grab0) { S.grab0 = S.grab.map(p => [P[p * 3], P[p * 3 + 1], P[p * 3 + 2]]); for (const p of S.grab) inv[p] = 0; }
+  for (let s = 0; s < SUB; s++) {
+    const ts = t + s * DT;
+    computeNormals(S);
+    const N = S.nrm;
+    for (let p = 0; p < S.n; p++) {
+      if (!inv[p]) continue;
+      const q = p * 3;
+      let vx = (P[q] - Q[q]) * DAMP, vy = (P[q + 1] - Q[q + 1]) * DAMP, vz = (P[q + 2] - Q[q + 2]) * DAMP;
+      const vn = vx * N[q] + vy * N[q + 1] + vz * N[q + 2];
+      vx -= CAERO * vn * N[q]; vy -= CAERO * vn * N[q + 1]; vz -= CAERO * vn * N[q + 2];
+      Q[q] = P[q]; Q[q + 1] = P[q + 1]; Q[q + 2] = P[q + 2];
+      P[q] += vx; P[q + 1] += vy; P[q + 2] += vz + G;
+    }
+    if (S.grab0) {
+      const h = yankHandle(S, ts);
+      S.grab.forEach((p, gi) => { const g0 = S.grab0[gi]; P[p * 3] = g0[0] + h[0]; P[p * 3 + 1] = g0[1] + h[1]; P[p * 3 + 2] = g0[2] + h[2]; });
+    }
+    const A = S.cA, B = S.cB, R = S.cR, K = S.cS, nc = A.length;
+    for (let it = 0; it < 7; it++) {
+      for (let c = 0; c < nc; c++) {
+        const a = A[c] * 3, b = B[c] * 3, wa = inv[A[c]], wb = inv[B[c]], ws = wa + wb; if (!ws) continue;
+        const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2];
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        let f = (d - R[c]) / d * K[c] / ws;
+        if (K[c] < 0.2 && d < R[c]) f *= 0.4;          // bending resists stretch more than compression → folds
+        P[a] += dx * f * wa; P[a + 1] += dy * f * wa; P[a + 2] += dz * f * wa;
+        P[b] -= dx * f * wb; P[b + 1] -= dy * f * wb; P[b + 2] -= dz * f * wb;
+      }
+    }
+    const base = S.layer * THICK + THICK;
+    for (let p = 0; p < S.n; p++) {
+      if (!inv[p]) continue;
+      const q = p * 3;
+      if (P[q + 2] > 400) continue;
+      let zo = sampleH(P[q], P[q + 1]) + base;
+      if (useR) zo = Math.max(zo, sampleR(P[q], P[q + 1]) + THICK);
+      if (P[q + 2] > zo && P[q + 2] < zo + 140 && HUG > 0) { const dz = (zo - P[q + 2]) * HUG; P[q + 2] += dz; Q[q + 2] += dz; }
+      if (P[q + 2] < zo) {
+        P[q + 2] = zo; if (Q[q + 2] < zo - 1.2) Q[q + 2] = zo - 1.2;
+        Q[q] = P[q] - (P[q] - Q[q]) * FR; Q[q + 1] = P[q + 1] - (P[q + 1] - Q[q + 1]) * FR;
+      }
+    }
+  }
+}
+function followSheet(S) {
+  const base = S.layer * THICK + THICK, P = S.pos, Q = S.prev;
+  for (let p = 0; p < S.n; p++) {
+    const q = p * 3, target = sampleH(P[q], P[q + 1]) + base;
+    P[q + 2] += (target - THICK * 0.75 - P[q + 2]) * 0.3; Q[q] = P[q]; Q[q + 1] = P[q + 1]; Q[q + 2] = P[q + 2];
+  }
+}
+
+// ---------- simulation state with checkpoints ----------
+let cur = F0 - 1;
+const ckpt = new Map();
+function snapshot() { return { f: cur, s: SHEETS.map(S => ({ alive: S.alive, pos: S.pos.slice(), prev: S.prev.slice(), inv: S.inv.slice(), grab0: S.grab0 && S.grab0.map(a => a.slice()) })) }; }
+function restore(c) { cur = c.f; c.s.forEach((o, k) => { const S = SHEETS[k]; S.alive = o.alive; S.pos.set(o.pos); S.prev.set(o.prev); S.inv.set(o.inv); S.grab0 = o.grab0 && o.grab0.map(a => a.slice()); }); }
+function reset() { cur = F0 - 1; SHEETS.forEach(S => { S.alive = false; S.grab0 = null; }); }
+function advance() {
+  cur++;
+  const t0 = (cur - 1) / FPS, t1 = cur / FPS;
+  updateRelief(t1);
+  for (const S of SHEETS) {
+    const m = mode(S, t1);
+    if (m === 'off' || m === 'gone') { S.alive = false; continue; }
+    if (!S.alive) initSheet(S);
+    if (m === 'follow') { followSheet(S); continue; }
+  }
+  for (const S of SHEETS) {
+    if (!S.alive || mode(S, t1) !== 'sim') continue;
+    const useR = buildRaster(S.k, t1);
+    stepSheet(S, t0, useR);
+  }
+  if (cur % 60 === 0 && !ckpt.has(cur)) ckpt.set(cur, snapshot());
+}
+function simTo(f) {
+  if (f < cur) {
+    let best = null; for (const [k, c] of ckpt) if (k <= f && (!best || k > best.f)) best = c;
+    if (best) restore(best); else reset();
+  }
+  while (cur < f) advance();
+}
+
+// ---------- three.js ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
+document.getElementById('stage').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#e6e0d4');
+const camera = new THREE.PerspectiveCamera(32, W / H, 40, 9000);
+const D0 = (H / 2) / Math.tan(THREE.MathUtils.degToRad(16));
+const hemi = new THREE.HemisphereLight('#fffaf0', '#a8a196', 1.15); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff6e8', 2.8);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -1500, right: 1500, top: 1500, bottom: -1500, near: 10, far: 9000 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5; sun.shadow.radius = 3;
+scene.add(sun); scene.add(sun.target);
+
+// floor: displaced relief + a wide flat ground
+const floorMat = new THREE.MeshStandardMaterial({ color: '#e6e0d4', roughness: 0.92 });
+const BONE = new THREE.Color('#e6e0d4'), DYE = new THREE.Color('#ff4b2b');
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), floorMat);
+ground.position.z = -0.6; ground.receiveShadow = true; scene.add(ground);
+const reliefGeo = new THREE.PlaneGeometry(W, H, GX - 1, GY - 1);
+const relief = new THREE.Mesh(reliefGeo, floorMat); relief.receiveShadow = true; relief.castShadow = true; scene.add(relief);
+
+function sheetTexture(S, idx) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024 * S.h / S.w);
+  const g = c.getContext('2d'), sc = 1024 / S.w;
+  g.fillStyle = S.color; g.fillRect(0, 0, c.width, c.height);
+  const dark = S.name === 'INK', ink = dark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.28)';
+  // hem + stitch
+  const hem = 22 * sc;
+  g.fillStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
+  g.fillRect(0, 0, c.width, hem); g.fillRect(0, c.height - hem, c.width, hem); g.fillRect(0, 0, hem, c.height); g.fillRect(c.width - hem, 0, hem, c.height);
+  g.strokeStyle = ink; g.lineWidth = 2; g.setLineDash([10, 7]);
+  g.strokeRect(hem * 0.75, hem * 0.75, c.width - hem * 1.5, c.height - hem * 1.5);
+  g.setLineDash([]);
+  // woven care label near the bottom-left corner
+  const lx = 70 * sc, ly = c.height - 70 * sc - 150 * sc, lw = 230 * sc, lh = 150 * sc;
+  g.fillStyle = '#f7f4ee'; g.fillRect(lx, ly, lw, lh);
+  g.fillStyle = '#16161a'; g.font = `500 ${15 * sc}px "DM Mono"`; g.textBaseline = 'top';
+  const L = [`No. 0${idx + 1} / 04`, S.name, '100% COTTON', 'KEEP UNDER WRAPS'];
+  L.forEach((s, i) => g.fillText(s, lx + 14 * sc, ly + (16 + i * 30) * sc));
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  return tx;
+}
+function sheetMesh(S) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(S.pos, 3).setUsage(THREE.DynamicDrawUsage));
+  const uv = new Float32Array(S.n * 2);
+  for (let j = 0; j < S.ny; j++) for (let i = 0; i < S.nx; i++) { const p = j * S.nx + i; uv[p * 2] = i / (S.nx - 1); uv[p * 2 + 1] = 1 - j / (S.ny - 1); }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const idx = [];
+  for (let j = 0; j + 1 < S.ny; j++) for (let i = 0; i + 1 < S.nx; i++) { const a = j * S.nx + i, b = a + 1, c = a + S.nx, d = c + 1; idx.push(a, c, b, b, c, d); }
+  geo.setIndex(idx);
+  const dark = S.name === 'INK';
+  const mat = new THREE.MeshPhysicalMaterial({ map: sheetTexture(S, S.loop ? 0 : S.k), roughness: dark ? 0.42 : 0.78, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(dark ? '#5a5a66' : '#ffffff').multiplyScalar(dark ? 1 : 0.35), side: THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+  scene.add(m); return m;
+}
+
+let meshes;
+const hud = { bl: document.getElementById('bl'), br: document.getElementById('br') };
+
+function cameraAt(t) {
+  const tilt = sstep(6.7, 7.75, t) * (1 - sstep(9.75, 10.6, t));
+  const phi = THREE.MathUtils.degToRad(38) * tilt;
+  const psi = THREE.MathUtils.degToRad(-38 + 76 * ease((t - 6.7) / 3.9)) * tilt;
+  const punch = sstep(10.85, 11.15, t) * (1 - sstep(11.9, 12.6, t));
+  const dist = D0 * (1 - 0.2 * tilt - 0.14 * punch);
+  let shake = 0;
+  for (const S of SHEETS) { const u = t - (S.start + 0.82); if (u > 0 && u < 0.5) shake += Math.sin(u * 70) * Math.exp(-u * 11) * 7; }
+  const tx = 0, ty = 60 * tilt;
+  camera.position.set(tx + Math.sin(psi) * Math.sin(phi) * dist, ty - Math.cos(psi) * Math.sin(phi) * dist + shake, Math.cos(phi) * dist);
+  camera.up.set(-Math.sin(psi), Math.cos(psi), 0);
+  camera.lookAt(tx, ty, 0);
+}
+function lightAt(t) {
+  const sweep = ease((t - 12.95) / 1.6);                       // ends exactly where it started
+  const az = THREE.MathUtils.degToRad(168) + sweep * Math.PI * 2 + THREE.MathUtils.degToRad(60) * sstep(6.7, 7.6, t) * (1 - sstep(9.8, 10.6, t));
+  const el = THREE.MathUtils.degToRad(56 - 16 * Math.sin(sweep * Math.PI));
+  const r = 4000;
+  sun.position.set(Math.cos(az) * Math.cos(el) * r, Math.sin(az) * Math.cos(el) * r, Math.sin(el) * r);
+  sun.target.position.set(0, 0, 0);
+}
+const LABELS = [
+  [-1, 'DROP 01 · ULTRAMARINE'], [0.5, 'UNDER 01 · SHH.'], [1.6, 'DROP 02 · TOMATO'], [2.4, 'UNDER 02 · KEEP THIS'],
+  [3.5, 'DROP 03 · LEMON'], [4.3, 'UNDER 03 · UNDER'], [5.4, 'DROP 04 · PINK'], [6.2, 'UNDER 04 · WRAPS.'],
+  [7.0, 'VACUUM · 120 BPM'], [10.4, 'PILE · 4 SHEETS'], [11.0, 'LIFT 04 · 03 · 02 · 01'], [12.3, 'ALL OF IT · UNDER 01–04'], [14.0, 'SHH.'], [14.7, 'DROP 01 · ULTRAMARINE'],
+];
+function render(t) {
+  const f = Math.round(t * FPS);
+  simTo(f);
+  // floor relief geometry
+  const pa = reliefGeo.attributes.position.array;
+  const bare = Math.max(1 - sstep(0.1, 0.2, t), sstep(12.2, 12.35, t) * (1 - sstep(14.86, 14.98, t)));
+  const fs = 0.64 + 0.36 * bare;
+  const dye = sstep(12.15, 12.5, t) * (1 - sstep(13.85, 14.2, t));   // the floor takes the colour of the cloth, then goes back to bone for frame 0
+  floorMat.color.copy(BONE).lerp(DYE, dye); scene.background.copy(floorMat.color);   // under cloth the floor sits a little lower (no poke-through between cloth vertices)
+  for (let q = 0, n = GX * GY; q < n; q++) pa[q * 3 + 2] = Hf[q] * fs;
+  reliefGeo.attributes.position.needsUpdate = true; reliefGeo.computeVertexNormals();
+  SHEETS.forEach((S, k) => {
+    const m = meshes[k], md = mode(S, f / FPS);
+    m.visible = S.alive && (md === 'sim' || md === 'follow');
+    m.castShadow = !(f / FPS > S.yank + 0.3);
+    if (m.visible) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeVertexNormals(); }
+  });
+  cameraAt(t); lightAt(t);
+  // pass A: everything (also refreshes the shadow map). Then each sheet again, lowest first, over a cleared
+  // depth buffer — the stacking order of the pile is always kept, even where the lower sheet's sim pokes up.
+  renderer.clear(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+  const vis = meshes.map(m => m.visible);
+  const order = SHEETS.map((S, k) => k).filter(k => vis[k]).sort((a, b) => SHEETS[a].layer - SHEETS[b].layer || a - b);
+  const bg = scene.background; scene.background = null;
+  relief.visible = ground.visible = false; meshes.forEach(m => m.visible = false);
+  for (const k of order) { meshes[k].visible = true; renderer.clearDepth(); renderer.render(scene, camera); meshes[k].visible = false; }
+  relief.visible = ground.visible = true; meshes.forEach((m, k) => m.visible = vis[k]); scene.background = bg;
+  let lab = ''; for (const [s, l] of LABELS) if (t >= s) lab = l;
+  hud.bl.textContent = lab;
+  const fr = f % 60, sec = Math.floor(f / 60);
+  hud.br.textContent = `00:${String(sec).padStart(2, '0')}:${String(fr).padStart(2, '0')}`;
+}
+
+Promise.all([document.fonts.load('400 100px "Bowlby One"'), document.fonts.load('500 20px "DM Mono"'), document.fonts.ready]).then(() => {
+  buildRelief();
+  meshes = SHEETS.map(sheetMesh);
+  window.__sim = { SHEETS, Hf, mode };
+  window.__seek = t => render(t);
+  if (!location.search.includes('render')) {
+    const t0 = performance.now();
+    const loop = () => { render(((performance.now() - t0) / 1000) % 15); requestAnimationFrame(loop); };
+    loop();
+  }
+});
+</script>
+</body>
+</html>
