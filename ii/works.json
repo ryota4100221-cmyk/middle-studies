@@ -1145,5 +1145,40 @@
       ]
     },
     "use": "ブランドサイトや展示の告知の FV に。上の青空の広い余白に見出しを置ける"
+  },
+  {
+    "id": "037",
+    "slug": "rim",
+    "title": "RIM",
+    "title_ja": "縁",
+    "date": "2026-12-11",
+    "track": "OBJECT",
+    "concept": "釉を掛けない焼き締めの黒い鉢を、口縁ぎりぎりまで寄った望遠で撮る。見どころは、灰白に欠けた平らな天端と、灰紫の内壁の三日月、赤茶の地に滲む焦げの斑。",
+    "source": {
+      "url": "https://ucarecdn.com/2cfa9922-8bf3-4ba2-967c-3c641ece7d9e/-/preview/2048x2048/-/format/jpeg/",
+      "took": "光：左上やや奥の大きな柔光1灯・胴は黒く沈み、光は天端と内壁にだけ乗り、右の肩だけ奥の黄土の照り返しで赤茶に起きる / 素材：釉の無い焼き締めの粗い土・赤茶の地に黒い焦げの斑と細かい孔、欠けた天端は灰白 / 構図：3:2 横・寄りのマクロで器が画面の左8割を占め左と下で切れる、口縁は左上から下りて右で反る / 色：灰の壁が上3割・黒〜赤茶の胴5割・暗い黄土と青灰の脇役2割"
+    },
+    "look": {
+      "track": "OBJECT",
+      "palette_family": "charcoal-ochre-lowkey",
+      "background": "plain-grey-wall-dark",
+      "lighting": "soft-top-left-back-lowkey",
+      "lens": "macro-tele",
+      "aspect": "3:2",
+      "material": "rough-unglazed-clay"
+    },
+    "review_rounds": 70,
+    "nights": 3,
+    "indep": 4,
+    "film": {
+      "sec": 11.5,
+      "shots": [
+        "光の走り",
+        "マクロ",
+        "回り込み",
+        "決め"
+      ]
+    },
+    "use": "工芸・器・食のブランドサイトの FV や商品紹介に。上の灰の壁に見出しを置ける"
   }
 ]
