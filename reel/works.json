@@ -2211,5 +2211,47 @@
     "format": "vertical",
     "nights": 2,
     "slot": "2026-12-04"
+  },
+  {
+    "id": "057",
+    "slug": "comb",
+    "title": "Comb",
+    "date": "2026-12-11",
+    "concept": "マーブリング（墨流し）を1枚の平面の上だけで。滴・タイン・櫛・波・渦をすべて可逆な2D写像にし、画素ごとに操作を浴槽まで逆にたどって色を決める。黒い浴槽に落ちる同心円の滴から、クリームの浴槽に一列ずつ落ちる石の格子、櫛でハート→矢羽→波へ。見せ場は5.4〜8.2秒：渦に巻かれた黒い帯として刷られた CHAOS, / COMBED. が、拍ごとに渦がほどけて文字になる。続けて櫛が文字ごと羽根模様に梳き、同心円の的の上に ALL / SURFACE. が逆向きの櫛でとかし出され、最後は全体が渦に吸い込まれて黒い浴槽に戻り、0秒目の滴へつながる。",
+    "video": "https://ryota4100221-cmyk.github.io/middle-studies-reel/057_comb.mp4",
+    "techniques": [
+      "mathematical-marbling-invertible-maps",
+      "per-pixel-backward-op-walk",
+      "ink-drop-area-preserving-displacement",
+      "tine-and-comb-strokes-on-the-beat",
+      "stone-grid-to-nonpareil-combing",
+      "pre-scrambled-print-resolved-by-later-swirls",
+      "stepped-beat-swirl-unwind",
+      "reverse-comb-type-reveal",
+      "adaptive-edge-supersampling",
+      "vortex-drain-loop"
+    ],
+    "look": {
+      "palette": [
+        "#121114",
+        "#f3eadb",
+        "#ff3d1f",
+        "#2340ff",
+        "#ffb30f"
+      ],
+      "type": [
+        "Fraunces 900",
+        "Geist Mono 500"
+      ],
+      "structure": "one flat bath, no camera, every change is an op on the surface / bullseye drops on black (0 s) → alternating tines into hearts (0.45–1.65 s) → cream flood, a 5×3 grid of stones lands column by column (1.6–2.7 s) → combs pull them into hearts, a nonpareil, a wave, two diagonal tines (2.8–5.3 s) → CHAOS, / COMBED. printed as a wound black ribbon, three swirls unwind it on the beat (hero 5.4–8.2 s) → drops push the letters apart → four feather combs rake the type (9.3–10.1 s) → nested drops make a target, ALL / SURFACE. resolved by four reverse combs that zigzag the rings (10.05–12 s) → slow swell → everything wound into one vortex, black flood, the opening drops = frame 0",
+      "renderer": "canvas2d"
+    },
+    "review_rounds": 7,
+    "review": "1晩目（3周）：細線のエイリアス→適応スーパーサンプリング・滴を太く少なく・櫛のλを広げた。冒頭が弱い→滴を0秒前から落とし、タインを0.45秒に前倒し。2つ目の文字を渦の二番煎じにしない→逆向きの櫛でとかす形に。3晩目（3周）：独立レビュー6点の指摘（2.5〜7.2秒が同じ密度のもつれで単調・縁がギザギザ／文字が平らな青に押したスタンプ／終わりが黒い空の円）を受け、場面ごと作り直した。2〜5秒をクリームの浴槽に一列ずつ落ちる石の格子→ハート→矢羽→波に置き換え、黒い浴槽一色をやめた。CHAOS は渦だけで巻いておき、拍ごとにほどける形に（強いタインの階段状の縁が消えた）。ALL SURFACE の地を平らな青から入れ子の滴の的にし、文字と同じ櫛でジグザグに梳かれるようにした。読ませる区間にゆっくりしたうねりを足した。終わりを黒い大円から、全体を渦に巻き込んでから黒で閉じる形に変えた。12.25秒のクリームの円が汚れに見えた→外した。1.7秒の無地のクリームを詰めた。再レビュー（6）の最重＝極細線のちらつき→色差の閾値を90→36に下げ、強い縁は12点で標本化（羽根模様のざらつきが減った）、12.3秒の赤い置き物の円を外し、CHAOS の行間を広げた。許容した差：13.9〜14.05秒の約0.2秒の黒（ループの継ぎ目）、CHAOS の字の内側に見える細い縁取りの筋。",
+    "indep": 6.0,
+    "indep_note": "推移 6（1晩目の版）→6（2〜5秒の石の格子・渦でほどく CHAOS・的の上の ALL SURFACE・渦で排水する結末に作り替えた版）→6（細線の標本化を強めた最終版）。最重の指摘：色の境界がまだ階段状・毛羽立ちに見え（3.4秒の赤い形の右端、6.4秒の黒い帯の髪の毛ほどの輪郭線）、液面のインクではなく計算の格子に見える。次点：6.4〜9.6秒が同じ密度の全面のうねりで濁る／2つの文字場面が同じ型。",
+    "condition": "no-depth",
+    "nights": 2,
+    "slot": "2026-12-11"
   }
 ]
