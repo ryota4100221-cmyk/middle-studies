@@ -1180,5 +1180,40 @@
       ]
     },
     "use": "工芸・器・食のブランドサイトの FV や商品紹介に。上の灰の壁に見出しを置ける"
+  },
+  {
+    "id": "038",
+    "slug": "pleat",
+    "title": "PLEAT",
+    "title_ja": "折",
+    "date": "2026-12-18",
+    "track": "FORM",
+    "concept": "1枚の白い紙の帯を、左で放射状に折って扇に開き、右で巻き戻して輪にした。真横の低い光が輪の影を扇の折りの上に斜めに落とし、山と谷の明暗が1本ずつ割れるところが見どころ",
+    "source": {
+      "url": "https://www.richardsweeney.co.uk/pages/images/_APR0011_curved_pleat5_400dpi.jpg",
+      "took": "光：右・低い位置の硬めの1灯、扇の内側を横切る斜めの影と左手前への長い落ち影 / 素材：艶の無い暖かい白の紙の山谷折り、谷は灰で黒く沈まない / 構図：3:2横・やや見下ろしの中望遠、左に立つ扇・右に巻き戻る帯、四辺に余白 / 色：明るい青灰の地7割・暖かい白の紙2.5割・落ち影の濃い灰、彩度ほぼゼロ"
+    },
+    "look": {
+      "track": "FORM",
+      "palette_family": "warm-white-on-cool-grey",
+      "background": "grey-sweep-tabletop",
+      "lighting": "low-hard-side-right-shadow-across",
+      "lens": "tele",
+      "aspect": "3:2",
+      "material": "pleated-paper"
+    },
+    "review_rounds": 68,
+    "nights": 3,
+    "indep": 4,
+    "film": {
+      "sec": 11.5,
+      "shots": [
+        "回り込み",
+        "マクロ",
+        "光の走り",
+        "決め"
+      ]
+    },
+    "use": "FVの抽象背景・区切りのビジュアルに。紙・建築・工芸・ファッションのブランドサイトで、右上の灰の地に見出しを置ける"
   }
 ]
