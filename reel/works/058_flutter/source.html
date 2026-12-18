@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>REEL — 058 Flutter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Kaisei+Tokumin:wght@500;800&family=Libre+Franklin:wght@400;600&display=block" rel="stylesheet">
+<style>
+  html,body{margin:0;background:#ffffff;overflow:hidden}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// ───────────────────────────────────────────────────────────
+// REEL 058 FLUTTER — ホシノメ印刷 FV。紙が舞う空気の動きだけで15秒。
+// 真上からの透視カメラ1台。紙は短冊に割って曲げる（反り＝短冊ごとの法線で陰影の段）。
+// 色は確定値9色のみ（陰影は確定値の段＋墨の薄掛け）。書体は Kaisei Tokumin / BIZ UDPGothic / Libre Franklin。
+// 2晩目：独立レビュー 5/10 を受けて全面組み直し（反る紙・柔らかい影・上昇気流の冒頭・
+//        外から集まる版・162片が11の束に仕分けられて FV に戻る結び）。
+// 3晩目：独立レビュー（5点・7回）を受けて、FV を2行・左寄せの大きな札＋机の刷り出しに、
+//        札が返る結びと刷り出しが舞い降りる拍、裏の版を「印刷・加工・製本／ひとつの窓口で。」に。
+// ───────────────────────────────────────────────────────────
+window.__duration = 15;
+window.__poster = 3.8;
+const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
+const F = 2400;                         // カメラの高さ（机=z0 から）
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+const COL = {
+  white: '#ffffff', g1: '#f2f2f2', g2: '#e6e6e6', g3: '#d4d4d4',
+  sumi: '#1c1e22', g5: '#5c6068', g4: '#8c9099', ai: '#1f3a6e', mizu: '#9db0d6'
+};
+const NL = 5;                                      // 陰影の段
+const WHITE_STEPS = [COL.white, COL.g1, COL.g2, COL.g3, COL.g3];
+const DIM = [0, 0.07, 0.14, 0.22, 0.30];           // 色面に掛ける墨の薄さ（段ごと）
+const MINCHO = '"Kaisei Tokumin", serif';
+const GOTHIC = '"BIZ UDPGothic", sans-serif';
+const LATIN = '"Libre Franklin", sans-serif';
+const COPY = ['紙', 'の', 'こ', 'と', 'な', 'ら、', 'ホ', 'シ', 'ノ', 'メ', 'へ。'];   // 約物は前の札の隅に組む
+const NC = COPY.length, ROW0 = 6;
+
+// ── utils ──
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const sstep = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const easeOut3 = k => 1 - Math.pow(1 - k, 3);
+const easeOut2 = k => 1 - (1 - k) * (1 - k);
+const easeInOut = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const TAU = Math.PI * 2;
+
+// 光（左上・上から）
+const L = (() => { const v = [-0.42, -0.52, 0.74]; const m = Math.hypot(...v); return v.map(x => x / m); })();
+const SH = [-L[0] / L[2], -L[1] / L[2]];   // 高さ1あたりの影のずれ
+
+function rotate(v, yaw, a, b) {
+  let [x, y, z] = v;
+  let cb = Math.cos(b), sb = Math.sin(b);
+  [x, z] = [x * cb + z * sb, -x * sb + z * cb];
+  let ca = Math.cos(a), sa = Math.sin(a);
+  [y, z] = [y * ca - z * sa, y * sa + z * ca];
+  let cy = Math.cos(yaw), sy = Math.sin(yaw);
+  [x, y] = [x * cy - y * sy, x * sy + y * cy];
+  return [x, y, z];
+}
+
+// ── 落ちる紙（振り子の滑空：振れの端で立って止まりかけ、真ん中で速く滑る）──
+function fallPose(t, tgt, tL, D, p) {
+  const tau = tL - t;
+  if (tau <= 0) {
+    const u = -tau;
+    const e = Math.exp(-u * 9);
+    return {
+      x: tgt.x + p.sd[0] * p.skid * (1 - e) - p.sd[0] * p.skid,
+      y: tgt.y + p.sd[1] * p.skid * (1 - e) - p.sd[1] * p.skid,
+      z: tgt.z || 0, yaw: tgt.yaw, a: 0.05 * Math.exp(-u * 12) * Math.sin(u * 40), b: tgt.b || 0,
+      bend: 0.22 * Math.exp(-u * 11) * Math.sin(u * 34 + 0.5),
+    };
+  }
+  const k = clamp(tau / D);
+  const dk = Math.pow(k, 1.55);
+  const ampK = sstep(0, 0.42, tau) * (0.6 + 0.4 * k);
+  // 位相を非線形に進める：振れの端（sin=±1）でゆっくり、真ん中で速い
+  const ph0 = TAU * tau / p.per + p.ph;
+  const ph = ph0 - 0.42 * Math.sin(2 * ph0);
+  const sw = Math.sin(ph) * p.amp * ampK;
+  const yaw = tgt.yaw + p.spinYaw * Math.pow(k, 1.2);
+  const sdx = -Math.sin(yaw), sdy = Math.cos(yaw);
+  const tumble = p.tumble * TAU * Math.pow(k, 2.2);
+  return {
+    x: tgt.x - p.sd[0] * p.skid + p.dx * dk + sdx * sw,
+    y: tgt.y - p.sd[1] * p.skid + p.dy * dk + sdy * sw,
+    z: (tgt.z || 0) + p.z0 * Math.pow(k, 1.15) + p.amp * 0.32 * Math.pow(Math.sin(ph), 2) * ampK,
+    yaw,
+    a: p.tilt * Math.sin(ph) * ampK + tumble,
+    b: (tgt.b || 0) + p.bank * Math.cos(ph) * ampK,
+    bend: p.curl * Math.sin(ph) * ampK,
+  };
+}
+// ── 風で持ち上がる紙 ──
+function liftPose(t, rest, t0, p) {
+  const u = t - t0;
+  if (u <= 0) return rest;
+  const q = u * u;
+  return {
+    x: rest.x + p.wx * (q + 0.15 * u),
+    y: rest.y + p.wy * (q + 0.15 * u),
+    z: (rest.z || 0) + p.up * (q * 1.1 + 0.2 * u),
+    yaw: rest.yaw + p.spinYaw * u,
+    a: (rest.a || 0) + p.spinA * Math.pow(u, 1.4),
+    b: (rest.b || 0) + p.spinB * Math.pow(u, 1.4),
+    bend: (p.curl || 0.5) * Math.sin(u * 9) * clamp(u * 4),
+  };
+}
+// ── 上昇気流で吹き上がって、頂点から落ちる紙 ──
+function riseFall(t, start, t0, tgt, tL, D, p, spins) {
+  const tA = tL - D;
+  if (t >= tA) return fallPose(t, tgt, tL, D, p);
+  if (t <= t0) return start;
+  const apex = fallPose(tA, tgt, tL, D, p);
+  const k = clamp((t - t0) / (tA - t0));
+  const kp = easeOut2(k), kz = easeOut3(k);
+  const r = 1 - kz;
+  return {
+    x: lerp(start.x, apex.x, kp), y: lerp(start.y, apex.y, kp), z: lerp(start.z || 0, apex.z, kz),
+    yaw: apex.yaw + spins[0] * r, a: apex.a + spins[1] * r * r, b: apex.b + spins[2] * r * r,
+    bend: lerp(apex.bend, spins[3] * Math.sin(k * 7), Math.sin(Math.PI * k)),
+  };
+}
+
+// ── 版（画像）──
+const TP = 98, TS = 96, TCOLS = 18, TROWS = 9;
+const GW = TP * TCOLS, GH = TP * TROWS;
+const GX0 = CX - GW / 2, GY0 = CY - GH / 2;
+const CARD_W = 160, CARD_H = 188, CRES = 3;
+let glyphPl = [], copyPl = [], cardTex = [], cardBack = [], sheetTex = {}, sheetBack = {};
+
+function dimOver(g, w, h, lv) { if (DIM[lv] > 0) { g.globalAlpha = DIM[lv]; g.fillStyle = COL.sumi; g.fillRect(0, 0, w, h); g.globalAlpha = 1; } }
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function buildTextures() {
+  for (let lv = 0; lv < NL; lv++) {
+    // 表：白地に藍の「紙」
+    let c = mk(GW, GH), g = c.getContext('2d');
+    g.fillStyle = WHITE_STEPS[lv]; g.fillRect(0, 0, GW, GH);
+    g.fillStyle = COL.ai; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `800 800px ${MINCHO}`; g.fillText('紙', GW / 2 - 60, GH / 2 + 30);
+    g.font = `700 30px ${GOTHIC}`; g.textAlign = 'left';
+    g.fillText('ホシノメ印刷', GW - 300, GH - 84);
+    g.font = `600 15px ${LATIN}`; g.fillText('HOSHINOME PRINTING CO.', GW - 298, GH - 50);
+    if (lv >= 4) dimOver(g, GW, GH, 1);
+    glyphPl.push(c);
+    // 裏：藍地に白のコピー
+    c = mk(GW, GH); g = c.getContext('2d');
+    g.fillStyle = COL.ai; g.fillRect(0, 0, GW, GH);
+    g.fillStyle = COL.white; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    // 裏の版：紙の上で何をするか（印刷・加工・製本）→ ひとつの窓口で。
+    g.font = `800 236px ${MINCHO}`;
+    ['印刷', '加工', '製本'].forEach((w, k) => g.fillText(w, 150 + k * 540, 430));
+    g.fillStyle = COL.mizu;
+    [0, 1].forEach(k => g.fillRect(150 + k * 540 + 486, 340, 14, 14));
+    g.fillStyle = COL.white; g.font = `800 92px ${MINCHO}`;
+    g.fillText('ひとつの窓口で。', 154, 640);
+    g.fillStyle = COL.mizu; g.font = `600 22px ${LATIN}`;
+    g.fillText('PRINTING  /  FINISHING  /  BINDING', 158, 742);
+    g.fillRect(158, 786, 64, 3);
+    dimOver(g, GW, GH, lv);
+    copyPl.push(c);
+  }
+  // 11枚の札（3倍の解像度）
+  COPY.forEach((ch, i) => {
+    cardTex[i] = []; cardBack[i] = [];
+    for (let lv = 0; lv < NL; lv++) {
+      const c = mk(CARD_W * CRES, CARD_H * CRES), g = c.getContext('2d');
+      g.scale(CRES, CRES);
+      g.fillStyle = WHITE_STEPS[lv]; g.fillRect(0, 0, CARD_W, CARD_H);
+      g.fillStyle = COL.ai; g.font = `800 124px ${MINCHO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(ch[0], CARD_W / 2 - (ch[1] ? 12 : 0), CARD_H / 2 + 4 - (ch[1] ? 8 : 0));
+      if (ch[1]) { g.font = `800 72px ${MINCHO}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(ch[1], CARD_W - 50, CARD_H - 18); }
+      g.strokeStyle = COL.g2; g.lineWidth = 1; g.strokeRect(0.5, 0.5, CARD_W - 1, CARD_H - 1);
+      if (lv >= 4) { g.setTransform(1, 0, 0, 1, 0, 0); dimOver(g, c.width, c.height, 1); }
+      cardTex[i].push(c);
+      // 裏：刷りの裏写り（左右反転した字が淡く透ける）
+      const b = mk(CARD_W * CRES, CARD_H * CRES), h = b.getContext('2d');
+      h.scale(CRES, CRES);
+      h.fillStyle = WHITE_STEPS[lv]; h.fillRect(0, 0, CARD_W, CARD_H);
+      h.save(); h.translate(CARD_W, 0); h.scale(-1, 1);
+      h.fillStyle = lv <= 1 ? COL.g1 : COL.g2; h.font = `800 124px ${MINCHO}`; h.textAlign = 'center'; h.textBaseline = 'middle';
+      h.fillText(ch[0], CARD_W / 2 - (ch[1] ? 12 : 0), CARD_H / 2 + 4 - (ch[1] ? 8 : 0));
+      if (ch[1]) { h.font = `800 72px ${MINCHO}`; h.textAlign = 'left'; h.textBaseline = 'alphabetic'; h.fillText(ch[1], CARD_W - 50, CARD_H - 18); }
+      h.restore();
+      h.strokeStyle = COL.g3; h.lineWidth = 1; h.strokeRect(0.5, 0.5, CARD_W - 1, CARD_H - 1);
+      if (lv >= 4) { h.setTransform(1, 0, 0, 1, 0, 0); dimOver(h, b.width, b.height, 1); }
+      cardBack[i].push(b);
+    }
+  });
+  // 冒頭で舞う紙（白＝トンボ付きの刷り出し／水色／藍）
+  const SW = 200, SHh = 280, SR = 2;
+  for (const kind of ['white', 'mizu', 'ai']) {
+    sheetTex[kind] = [];
+    for (let lv = 0; lv < NL; lv++) {
+      const c = mk(SW * SR, SHh * SR), g = c.getContext('2d'); g.scale(SR, SR);
+      g.fillStyle = kind === 'white' ? WHITE_STEPS[lv] : kind === 'mizu' ? COL.mizu : COL.ai;
+      g.fillRect(0, 0, SW, SHh);
+      // トンボ（四隅の裁ち線）と、刷りの帯
+      const ink = kind === 'ai' ? COL.mizu : kind === 'mizu' ? COL.white : COL.g4;
+      g.strokeStyle = ink; g.lineWidth = 1;
+      const m = 22, l = 14;
+      for (const [x, y, sx, sy] of [[m, m, -1, -1], [SW - m, m, 1, -1], [m, SHh - m, -1, 1], [SW - m, SHh - m, 1, 1]]) {
+        g.beginPath(); g.moveTo(x, y + sy * 4); g.lineTo(x, y + sy * (4 + l)); g.moveTo(x + sx * 4, y); g.lineTo(x + sx * (4 + l), y); g.stroke();
+      }
+      g.fillStyle = kind === 'white' ? COL.ai : COL.white;
+      g.fillRect(m + 8, m + 22, 46, 3);
+      g.globalAlpha = kind === 'white' ? 1 : 0.9;
+      g.fillStyle = kind === 'white' ? COL.g3 : ink;
+      for (let j = 0; j < 7; j++) g.fillRect(m + 8, m + 42 + j * 14, (SW - 2 * m - 16) * (j === 6 ? 0.55 : 1), 5);
+      g.globalAlpha = 1;
+      if (kind === 'white') { g.strokeStyle = COL.g2; g.lineWidth = 1; g.strokeRect(0.5, 0.5, SW - 1, SHh - 1); }
+      if (kind !== 'white') dimOver(g, SW, SHh, lv); else if (lv >= 4) { g.setTransform(1, 0, 0, 1, 0, 0); dimOver(g, c.width, c.height, 1); }
+      sheetTex[kind].push(c);
+    }
+    // 裏：白い紙の裏。刷りが左右反転で淡く透ける（色の刷り出しも裏は紙の白）
+    sheetBack[kind] = [];
+    for (let lv = 0; lv < NL; lv++) {
+      const c = mk(SW * SR, SHh * SR), g = c.getContext('2d'); g.scale(SR, SR);
+      g.fillStyle = WHITE_STEPS[lv]; g.fillRect(0, 0, SW, SHh);
+      g.save(); g.translate(SW, 0); g.scale(-1, 1);
+      const m = 22;
+      g.fillStyle = kind === 'white' ? COL.g1 : COL.g2;
+      if (kind !== 'white') g.fillRect(4, 4, SW - 8, SHh - 8);
+      g.fillStyle = lv <= 1 ? COL.g2 : COL.g3;
+      g.fillRect(m + 8, m + 22, 46, 3);
+      for (let j = 0; j < 7; j++) g.fillRect(m + 8, m + 42 + j * 14, (SW - 2 * m - 16) * (j === 6 ? 0.55 : 1), 5);
+      g.restore();
+      g.strokeStyle = COL.g2; g.lineWidth = 1; g.strokeRect(0.5, 0.5, SW - 1, SHh - 1);
+      if (lv >= 4) { g.setTransform(1, 0, 0, 1, 0, 0); dimOver(g, c.width, c.height, 1); }
+      sheetBack[kind].push(c);
+    }
+  }
+}
+
+// ── 登場物 ──
+const rnd = mulberry32(58);
+const objs = [];
+const cardObjs = [];
+
+// FV の行
+// FV：2行・左寄せ（紙のことなら、／ ホシノメへ。は1字下げ）
+const FV_X0 = 300, FV_DX = 172, FV_Y = [400, 604];
+const fvRow = COPY.map((ch, i) => {
+  const row = i < ROW0 ? 0 : 1, j = i < ROW0 ? i : i - ROW0 + 1;
+  return { x: FV_X0 + j * FV_DX, y: FV_Y[row], yaw: 0, z: 0.5, a: 0, b: 0 };
+});
+// 大きな2行（カメラが寄って読む）：紙のことなら、／ ホシノメへ。（1字下げ）
+const ZC = { x: (FV_X0 - CARD_W / 2 + FV_X0 + 5 * FV_DX + CARD_W / 2) / 2, y: (FV_Y[0] + FV_Y[1]) / 2 };
+const big = COPY.map((ch, i) => {
+  return { x: fvRow[i].x, y: fvRow[i].y, yaw: (rnd() - .5) * 0.04, z: 0.5 };
+});
+
+// 11枚の札
+COPY.forEach((ch, i) => {
+  const r = () => rnd();
+  const ord = Math.abs(i - (NC - 1) / 2);
+  const t0 = 0.12 + ord * 0.028 + r() * 0.02;
+  const ang = i * 2.4 + (r() - .5) * 0.4;
+  const pBig = {
+    tL: 2.05 + i * 0.065 + (i >= ROW0 ? 0.08 : 0), D: 1.2 + r() * 0.25,
+    p: { dx: Math.cos(ang) * (260 + r() * 200), dy: Math.sin(ang) * (200 + r() * 150) - 60, z0: 950 + r() * 380, amp: 55 + r() * 45, per: 0.7 + r() * 0.25, ph: r() * TAU,
+      tilt: 0.7 + r() * 0.35, bank: 0.3, spinYaw: (r() - .5) * 2.4, tumble: r() < 0.4 ? 1 : 0, sd: [0, 1], skid: 6, curl: 0.5 + r() * 0.4 },
+  };
+  const spins = [(r() - .5) * 5, (r() - .5) * 7, (r() - .5) * 5, 0.9];
+  const c0 = { x: ZC.x, y: ZC.y };
+  const dx = big[i].x - c0.x, dy = big[i].y - c0.y, dd = Math.hypot(dx, dy) || 1;
+  const sp = 1300 + r() * 500;
+  const blow = { t0: 4.05 + dd / 1500 + r() * 0.03, p: { wx: dx / dd * sp, wy: dy / dd * sp, up: 900 + r() * 400, spinYaw: (r() - .5) * 4, spinA: (r() - .5) * 8, spinB: (r() - .5) * 6, curl: 0.7 } };
+  const o = {
+    kind: 'card', i, w: CARD_W, h: CARD_H,
+    pose(t) {
+      if (t >= 6.4) return null;
+      if (t < blow.t0) {
+        const P = riseFall(t, fvRow[i], t0, big[i], pBig.tL, pBig.D, pBig.p, spins);
+        // 読ませている間に、左から風の息が1回だけ渡る（カードがふわっと浮いて反る）
+        const w = (t - (3.3 + (big[i].x - 500) / 1500 + (i >= ROW0 ? 0.06 : 0))) / 0.16;
+        const bump = Math.exp(-w * w);
+        P.z += 46 * bump; P.bend = (P.bend || 0) - 0.55 * bump; P.a = (P.a || 0) + 0.14 * Math.exp(-(w - 0.9) * (w - 0.9));
+        return P;
+      }
+      const rest = fallPose(blow.t0, big[i], pBig.tL, pBig.D, pBig.p);
+      return liftPose(t, rest, blow.t0, blow.p);
+    },
+  };
+  objs.push(o); cardObjs.push(o);
+});
+
+// 冒頭で吹き上がる刷り出し（下の画面外から→頂点→周りに散って落ちる）
+const SHEET_SPOTS = [
+  { x: 330, y: 860, yaw: 0.28, kind: 'ai' }, { x: 1400, y: 300, yaw: -0.34, kind: 'mizu' },
+  { x: 1390, y: 790, yaw: 0.16, kind: 'white' }, { x: 560, y: 150, yaw: -0.14, kind: 'white' },
+  { x: 900, y: 880, yaw: 0.06, kind: 'white' }, { x: 1010, y: 150, yaw: -0.05, kind: 'white' },
+];
+// FV の机の上に置かれている刷り出し（0秒＝15秒の状態。結びで空から舞い降りてここに積もる）
+const END_SPOTS = [
+  { x: 1770, y: 330, yaw: -0.3 }, { x: 1450, y: 250, yaw: 0.26 }, { x: 1510, y: 660, yaw: -0.12 }, { x: 560, y: 150, yaw: -0.2 },
+  { x: 900, y: 965, yaw: 0.15 }, { x: 1010, y: 140, yaw: 0.1 }, { x: 30, y: 940, yaw: 0.3 }, { x: 1810, y: 770, yaw: 0.3 },
+  { x: 1350, y: 965, yaw: 0.2 }, { x: 560, y: 1010, yaw: -0.25 },
+];
+for (let n = 0; n < 42; n++) {
+  const r = () => rnd();
+  let tgt, kind;
+  if (n < SHEET_SPOTS.length) { tgt = { ...SHEET_SPOTS[n], z: 0.2 }; kind = SHEET_SPOTS[n].kind; }
+  else {
+    const a = r() * TAU, d = 900 + r() * 700;
+    tgt = { x: ZC.x + Math.cos(a) * d * 1.3, y: ZC.y + Math.sin(a) * d * 0.8, yaw: (r() - .5) * 1.2, z: 0.2 };
+    kind = r() < 0.6 ? 'white' : r() < 0.6 ? 'mizu' : 'ai';
+  }
+  let start = { x: 120 + r() * 1680, y: 1300 + r() * 350, z: 40 + r() * 200, yaw: (r() - .5) * 2, a: 0, b: 0 };
+  let t0 = 0.04 + r() * 0.2;
+  let fin = null;
+  if (n < END_SPOTS.length) {
+    const q = mulberry32(580 + n), rq = () => q();
+    const E = { ...END_SPOTS[n], z: 0.2 };
+    start = { x: E.x, y: E.y, z: 0.2, yaw: E.yaw, a: 0, b: 0 };
+    t0 = 0.12 + Math.hypot(E.x - CX, E.y - 500) / 9000 + rq() * 0.02;
+    const ox = E.x - CX, oy = E.y - CY, od = Math.hypot(ox, oy) || 1;
+    fin = { tgt: E, tL: 12.85 + n * 0.085 + rq() * 0.12, D: 1.55 + rq() * 0.3,
+      p: { dx: ox / od * (650 + rq() * 300), dy: oy / od * (380 + rq() * 200) - 120, z0: 1250 + rq() * 300, amp: 70 + rq() * 50, per: 0.75 + rq() * 0.25, ph: rq() * TAU,
+        tilt: 0.75 + rq() * 0.3, bank: 0.35, spinYaw: (rq() - .5) * 2.2, tumble: 0, sd: [0, 1], skid: 8, curl: 0.7 + rq() * 0.4 } };
+  }
+  const tL = 1.6 + r() * 0.6 + (n < SHEET_SPOTS.length ? 0 : 0.35);
+  const D = 1.05 + r() * 0.45;
+  const p = { dx: (start.x - tgt.x) * 0.2 + (r() - .5) * 420, dy: -250 - r() * 350, z0: (n % 7 === 0 ? 1700 : 850) + r() * 600, amp: 80 + r() * 70, per: 0.8 + r() * 0.3, ph: r() * TAU,
+    tilt: 0.7 + r() * 0.4, bank: 0.35, spinYaw: (r() - .5) * 2.5, tumble: r() < 0.3 ? 1 : 0, sd: [0, 1], skid: 10, curl: 0.7 + r() * 0.5 };
+  const spins = [(r() - .5) * 4, (r() - .5) * 6, (r() - .5) * 6, 1.1];
+  const dx = tgt.x - ZC.x, dy = tgt.y - ZC.y, dd = Math.hypot(dx, dy) || 1;
+  const blow = { t0: 4.0 + dd / 1500, p: { wx: dx / dd * 1600, wy: dy / dd * 1600, up: 700 + r() * 300, spinYaw: (r() - .5) * 3, spinA: (r() - .5) * 6, spinB: (r() - .5) * 6, curl: 0.8 } };
+  objs.push({
+    kind: 'sheet', tex: kind, w: 200, h: 280,
+    pose(t) {
+      if (fin && t >= 10.6) return fallPose(t, fin.tgt, fin.tL, fin.D, fin.p);
+      if (t >= 6.4) return null;
+      if (t < blow.t0) return riseFall(t, start, t0, tgt, tL, D, p, spins);
+      return liftPose(t, fallPose(blow.t0, tgt, tL, D, p), blow.t0, blow.p);
+    },
+  });
+}
+
+// 162枚のタイル（「紙」の版の断片。外から渦を巻いて集まる → 裏返ってコピー → 11の束に仕分け）
+const tiles = [];
+
+for (let r = 0; r < TROWS; r++) for (let c = 0; c < TCOLS; c++) {
+  const rr = () => rnd();
+  const tgt = { x: GX0 + c * TP + TP / 2, y: GY0 + r * TP + TP / 2, yaw: 0, z: 1.2 };
+  const dx = tgt.x - CX, dy = tgt.y - CY, d = Math.hypot(dx, dy);
+  const ang = Math.atan2(dy, dx) + 0.9;          // 渦：少し回り込んで入る
+  const ring = Math.floor(d / 1010 * 9);
+  const tL = 4.95 + ring * 0.19 + (rr() - .5) * 0.12;
+  const D = 1.05 + rr() * 0.4;
+  const far = 900 + rr() * 500;
+  const p = { dx: Math.cos(ang) * far, dy: Math.sin(ang) * far, z0: 700 + rr() * 600, amp: 45 + rr() * 50, per: 0.5 + rr() * 0.3, ph: rr() * TAU,
+    tilt: 0.65 + rr() * 0.4, bank: 0.3, spinYaw: (rr() - .5) * 3.5, tumble: rr() < 0.35 ? 1 : 0, sd: [0, 0], skid: 0, curl: 0.5 + rr() * 0.4 };
+  const flipT = 7.5 + c * 0.034 + r * 0.03 + rr() * 0.02;
+  const pile = r < TROWS / 2 ? Math.min(ROW0 - 1, Math.floor(c * ROW0 / TCOLS)) : ROW0 + Math.min(NC - ROW0 - 1, Math.floor(c * (NC - ROW0) / TCOLS));
+  const dy0 = Math.abs(tgt.y - 500) / 490;
+  const g0 = 10.55 + dy0 * 0.45 + Math.abs(c - 8.5) * 0.008 + rr() * 0.04;
+  const g = { t0: g0, dur: 0.6 + dy0 * 0.25 + rr() * 0.1, spin: (rr() - .5) * 1.4, peak: 120 + dy0 * 360 + rr() * 120 };
+  const tile = { kind: 'tile', c, r, w: TS, h: TS, d, tgt, tL, D, p, flipT, pile, g, k: 0 };
+  tiles.push(tile);
+  objs.push(tile);
+}
+// 束の中の積む順（到着順）
+for (let i = 0; i < NC; i++) {
+  const mine = tiles.filter(T => T.pile === i).sort((A, B) => (A.g.t0 + A.g.dur) - (B.g.t0 + B.g.dur));
+  mine.forEach((T, k) => { T.k = k; T.last = k === mine.length - 1; });
+}
+const RIPPLES = [{ t: 6.75, x: CX - 60, y: CY + 30 }];
+const PILE_FLIP = i => 11.55 + i * 0.045;
+tiles.forEach(T => {
+  T.pose = function (t) {
+    if (t < 3.4) return null;
+    if (t < 6.6) {
+      const P = fallPose(t, T.tgt, T.tL, T.D, T.p);
+      // 着地したら継ぎ目を閉じて1枚の版になる
+      const m = sstep(0.05, 0.3, t - T.tL);
+      if (m > 0) { P.w = P.h = lerp(TS, TP + 0.8, m); P.full = m; }
+      return P;
+    }
+    if (t < T.g.t0) {
+      // 拍の波紋（着地後、版の上を波が渡る）
+      let z = T.tgt.z, bend = 0, a = 0;
+      for (const R of RIPPLES) {
+        const dd = Math.hypot(T.tgt.x - R.x, T.tgt.y - R.y);
+        const ph = (t - R.t - dd / 1500) / 0.1;
+        const bump = Math.exp(-ph * ph);
+        z += (R.t > 9 ? 16 : 30) * bump; a += 0.05 * Math.exp(-(ph - 0.8) * (ph - 0.8)) - 0.05 * Math.exp(-(ph + 0.8) * (ph + 0.8));
+      }
+      const f = clamp((t - T.flipT) / 0.4);
+      const fe = easeInOut(f);
+      const s = Math.sin(Math.PI * fe);
+      const full = lerp(TS, TP + 0.8, sstep(0.05, 0.3, t - T.tL));
+      const sz = lerp(full, TS, sstep(0.08, 0.3, f) * (1 - sstep(0.7, 0.92, f)));
+      return { x: T.tgt.x, y: T.tgt.y, z: z + 120 * s, yaw: 0, a: a + 0.1 * s, b: Math.PI * fe, bend: bend + 0.95 * s, w: sz, h: sz, full: 1 };
+    }
+    // 束へ仕分け（上の札が返り終えたら、下の紙片は札の下に隠れたものとして描かない）
+    if (!T.last && t > PILE_FLIP(T.pile) + 0.5) return null;
+    const P0 = { x: T.tgt.x, y: T.tgt.y };
+    const dst = fvRow[T.pile];
+    const u = clamp((t - T.g.t0) / T.g.dur);
+    const e = easeInOut(u);
+    const zTop = 0.5 + T.k * 0.25;
+    const sz = sstep(0.25, 0.8, e);
+    const settle = u >= 1 ? t - (T.g.t0 + T.g.dur) : 0;
+    // 束のいちばん上だけが、最後に表へ返る（藍の束 → 白いカード）
+    let fb = 0, lift = 0, fbend = 0;
+    if (T.last) {
+      const fk = clamp((t - PILE_FLIP(T.pile)) / 0.4);
+      fb = easeInOut(fk); const sn = Math.sin(Math.PI * fb);
+      lift = 70 * sn; fbend = -0.8 * sn;
+    }
+    return {
+      x: lerp(P0.x, dst.x, e), y: lerp(P0.y, dst.y, e) - 60 * Math.sin(Math.PI * e),
+      z: lerp(T.tgt.z, zTop, e) + T.g.peak * Math.sin(Math.PI * e) + lift,
+      yaw: T.g.spin * Math.sin(Math.PI * e), a: 0.22 * Math.sin(TAU * e), b: Math.PI + 0.35 * Math.sin(Math.PI * e) + Math.PI * fb,
+      bend: 0.7 * Math.sin(Math.PI * e) + fbend + (u >= 1 ? 0.2 * Math.exp(-settle * 11) * Math.sin(settle * 34 + 0.5) : 0),
+      card: T.pile, w: lerp(TS, CARD_W, sz), h: lerp(TS, CARD_H, sz), ink: 1 - sstep(0.0, 0.05, e),
+    };
+  };
+});
+
+// ── カメラ（真上・高さと位置だけ動く）──
+const camKeys = [
+  { t: 0, h: F, x: CX, y: CY }, { t: 1.25, h: F, x: CX, y: CY },
+  { t: 2.75, h: F / 1.38, x: ZC.x, y: ZC.y }, { t: 4.05, h: F / 1.43, x: ZC.x, y: ZC.y },
+  { t: 5.6, h: F, x: CX, y: CY }, { t: 6.5, h: F / 1.06, x: CX, y: CY },
+  { t: 7.5, h: F / 1.0, x: CX, y: CY }, { t: 8.6, h: F / 1.0, x: CX, y: CY },
+  { t: 10.45, h: F / 1.04, x: CX, y: CY }, { t: 11.2, h: F, x: CX, y: CY }, { t: 15, h: F, x: CX, y: CY },
+];
+let CAM = { h: F, x: CX, y: CY };
+function setCam(t) {
+  let i = 0; while (i < camKeys.length - 2 && camKeys[i + 1].t <= t) i++;
+  const a = camKeys[i], b = camKeys[i + 1];
+  const k = easeInOut(clamp((t - a.t) / (b.t - a.t)));
+  CAM = { h: lerp(a.h, b.h, k), x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+}
+
+// ── 描画 ──
+const scr = (X, Y, Z) => { const s = F / (CAM.h - Z); return [CX + (X - CAM.x) * s, CY + (Y - CAM.y) * s, s]; };
+function level(nv) {
+  const r = (nv[0] * L[0] + nv[1] * L[1] + nv[2] * L[2]) / L[2];
+  return r > 0.96 ? 0 : r > 0.82 ? 1 : r > 0.62 ? 2 : r > 0.36 ? 3 : 4;
+}
+function dims(o, P) { return [P.w || o.w, P.h || o.h]; }
+function face(o, P, front, lv) {
+  // 返り値：{img, ox, oy, ow, oh}（版の中の領域）
+  if (o.kind === 'card') return { img: (front ? cardTex : cardBack)[o.i][lv], ox: 0, oy: 0, ow: CARD_W * CRES, oh: CARD_H * CRES };
+  if (o.kind === 'sheet') return { img: (front ? sheetTex : sheetBack)[o.tex][lv], ox: 0, oy: 0, ow: 400, oh: 560 };
+  if (o.kind === 'tile') {
+    if (P.card >= 0 && front) return { img: cardTex[P.card][lv], ox: 0, oy: 0, ow: CARD_W * CRES, oh: CARD_H * CRES };
+    const pl = front ? glyphPl[lv] : copyPl[lv];
+    const sz = P.full ? (P.w || TS) : TS;
+    const off = (TP - sz) / 2;
+    return { img: pl, ox: o.c * TP + off, oy: o.r * TP + off, ow: sz, oh: sz };
+  }
+}
+function isBlankBack(o, P) { return false; }
+
+function drawSheet(o, P) {
+  const [w, h] = dims(o, P);
+  const hw = w / 2, hh = h / 2;
+  const bend = P.bend || 0;
+  const N = Math.abs(bend) > 0.04 ? 7 : 1;
+  const R = N > 1 ? w / bend : 0;
+  const ey = rotate([0, 1, 0], P.yaw, P.a || 0, P.b || 0);
+  const Rot = v => rotate(v, P.yaw, P.a || 0, P.b || 0);
+  const arc = u => N === 1 ? [u, 0, 0] : [R * Math.sin(u / R), 0, R * (1 - Math.cos(u / R))];
+  const pts = [];
+  for (let k = 0; k <= N; k++) { const q = Rot(arc(-hw + k * w / N)); pts.push(scr(P.x + q[0], P.y + q[1], P.z + q[2])); }
+  for (let k = 0; k < N; k++) {
+    const u0 = -hw + k * w / N, u1 = u0 + w / N, um = (u0 + u1) / 2, du = u1 - u0;
+    const n = N === 1 ? [0, 0, 1] : [-Math.sin(um / R), 0, Math.cos(um / R)];
+    const Rn = Rot(n);
+    const A = pts[k], B = pts[k + 1];
+    const sx = (A[0] + B[0]) / 2, sy = (A[1] + B[1]) / 2, s = (A[2] + B[2]) / 2;
+    const front = Rn[2] >= 0;
+    const nv = front ? Rn : [-Rn[0], -Rn[1], -Rn[2]];
+    const lv = level(nv);
+    let ax = (B[0] - A[0]) / du, ay = (B[1] - A[1]) / du;
+    const bx = s * ey[0], by = s * ey[1];
+    if (!front) { ax = -ax; ay = -ay; }
+    if (Math.abs(ax * by - ay * bx) < 1e-4) continue;
+    ctx.setTransform(ax, ay, bx, by, sx, sy);
+    const al = Math.hypot(ax, ay);
+    const pad = N > 1 ? 1.2 / Math.max(al, 1e-3) : 0;
+    const dw = du + pad;
+    if (!front && isBlankBack(o, P)) {
+      ctx.fillStyle = o.kind === 'sheet' && o.tex !== 'white' ? (o.tex === 'ai' ? COL.ai : COL.mizu) : WHITE_STEPS[lv];
+      ctx.fillRect(-dw / 2, -hh, dw, h);
+      if (o.kind === 'sheet' && o.tex !== 'white' && DIM[lv] > 0) { ctx.globalAlpha = DIM[lv]; ctx.fillStyle = COL.sumi; ctx.fillRect(-dw / 2, -hh, dw, h); ctx.globalAlpha = 1; }
+      continue;
+    }
+    const f = face(o, P, front, lv);
+    const kx = f.ow / w;
+    const tu0 = front ? (u0 + hw) : (hw - u1);
+    if (o.kind === 'tile' && !front && P.ink !== undefined && P.ink < 1) {
+      // 宙で字が抜けて、無地の藍の紙片になる
+      ctx.fillStyle = COL.ai; ctx.fillRect(-dw / 2, -hh, dw, h);
+      if (DIM[lv] > 0) { ctx.globalAlpha = DIM[lv]; ctx.fillStyle = COL.sumi; ctx.fillRect(-dw / 2, -hh, dw, h); }
+      ctx.globalAlpha = P.ink;
+      if (P.ink > 0.005) ctx.drawImage(f.img, f.ox + tu0 * kx, f.oy, du * kx, f.oh, -dw / 2, -hh, dw, h);
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    ctx.drawImage(f.img, f.ox + tu0 * kx, f.oy, du * kx, f.oh, -dw / 2, -hh, dw, h);
+  }
+}
+function quad(o, P) {
+  const [w, h] = dims(o, P);
+  const ex = rotate([1, 0, 0], P.yaw, P.a || 0, P.b || 0), ey = rotate([0, 1, 0], P.yaw, P.a || 0, P.b || 0);
+  const hw = w / 2, hh = h / 2;
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([u, v]) => [P.x + ex[0] * u + ey[0] * v, P.y + ex[1] * u + ey[1] * v, P.z + ex[2] * u + ey[2] * v]);
+}
+// 影：半分の解像度の層に「暗い方を採る」で描き、ぼかして乗算
+const SL = document.createElement('canvas'); SL.width = W / 2; SL.height = H / 2;
+const sctx = SL.getContext('2d');
+function shadowPass(list, air) {
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.globalCompositeOperation = 'source-over';
+  sctx.fillStyle = COL.white; sctx.fillRect(0, 0, W / 2, H / 2);
+  sctx.globalCompositeOperation = 'darken';
+  let any = false;
+  const s0 = F / CAM.h;
+  for (const it of list) {
+    const P = it.P;
+    if (P.z > 1800) continue;
+    const pts = quad(it.o, P).map(([X, Y, Z]) => { const zz = Math.max(Z, 0) + 4; return [X + SH[0] * zz, Y + SH[1] * zz]; });
+    const al = air ? 0.6 * Math.pow(clamp(1 - P.z / 650), 2) : 1;
+    if (al < 0.02) continue;
+    sctx.globalAlpha = al;
+    sctx.fillStyle = air && P.z > 200 ? COL.g2 : COL.g3;
+    sctx.beginPath();
+    pts.forEach(([x, y], i) => { const X = (CX + (x - CAM.x) * s0) / 2, Y = (CY + (y - CAM.y) * s0) / 2; i ? sctx.lineTo(X, Y) : sctx.moveTo(X, Y); });
+    sctx.closePath(); sctx.fill(); any = true;
+  }
+  sctx.globalAlpha = 1; sctx.globalCompositeOperation = 'source-over';
+  if (!any) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.filter = `blur(${air ? 6 : 2.2}px)`;
+  ctx.drawImage(SL, 0, 0, W, H);
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'source-over';
+}
+function coverPoint(o, P, px, py) {
+  const [w, h] = dims(o, P);
+  const ex = rotate([1, 0, 0], P.yaw, P.a || 0, P.b || 0), ey = rotate([0, 1, 0], P.yaw, P.a || 0, P.b || 0);
+  const [sx, sy, s] = scr(P.x, P.y, P.z);
+  const ax = s * ex[0], ay = s * ex[1], bx = s * ey[0], by = s * ey[1];
+  const det = ax * by - ay * bx; if (Math.abs(det) < 1e-6) return null;
+  const dx = px - sx, dy = py - sy;
+  const u = (dx * by - dy * bx) / det, v = (ax * dy - ay * dx) / det;
+  if (Math.abs(u) > w / 2 || Math.abs(v) > h / 2) return null;
+  const n = rotate([0, 0, 1], P.yaw, P.a || 0, P.b || 0);
+  const front = n[2] >= 0;
+  if (o.kind === 'tile') return !front;
+  if (o.kind === 'sheet') return o.tex === 'ai' && front;
+  return false;
+}
+
+function drawUI(t, items) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const darkAt = (x, y) => {
+    let top = null;
+    for (const it of items) { const c = coverPoint(it.o, it.P, x, y); if (c !== null) top = c; }
+    return !!top;
+  };
+  const ink = (x, y) => darkAt(x, y) ? COL.white : COL.sumi;
+  const sub = (x, y) => darkAt(x, y) ? COL.mizu : COL.g5;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = ink(80, 30); ctx.font = `700 22px ${GOTHIC}`; ctx.fillText('ホシノメ印刷', 64, 30);
+  ctx.fillStyle = sub(220, 30); ctx.font = `600 11px ${LATIN}`; ctx.fillText('HOSHINOME PRINTING CO.', 206, 31);
+  ctx.font = `400 15px ${GOTHIC}`;
+  const nav = ['事業案内', '製品・加工', '制作の流れ', '会社案内'];
+  nav.forEach((s, i) => { const x = 1240 + i * 118; ctx.fillStyle = ink(x + 30, 30); ctx.fillText(s, x, 30); });
+  const bx = 1712, by = 15, bw = 148, bh = 32;
+  const dk = darkAt(bx + 70, 30);
+  ctx.fillStyle = dk ? COL.white : COL.ai; ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = dk ? COL.ai : COL.white; ctx.font = `700 14px ${GOTHIC}`; ctx.textAlign = 'center'; ctx.fillText('お問い合わせ', bx + bw / 2, 31);
+  // FV のサブコピー
+  const fvA = Math.max(1 - sstep(0.1, 0.32, t), sstep(12.3, 12.85, t));
+  if (fvA > 0.001) {
+    ctx.globalAlpha = fvA;
+    const yy = 790 + (1 - fvA) * 14;
+    ctx.textAlign = 'left'; ctx.fillStyle = COL.g5; ctx.font = `400 22px ${GOTHIC}`;
+    ctx.fillText('印刷・加工・製本まで、ひとつの窓口で。', fvRow[0].x - CARD_W / 2, yy);
+    ctx.fillStyle = COL.ai; ctx.fillRect(fvRow[0].x - CARD_W / 2, yy + 46, 64 * fvA, 3);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textAlign = 'right'; ctx.font = `600 12px ${LATIN}`; ctx.fillStyle = darkAt(1800, 1052) ? COL.mizu : COL.g4;
+  ctx.fillText('REEL — 058   Claude', 1856, 1052);
+}
+
+function render(t) {
+  t = ((t % 15) + 15) % 15;
+  setCam(t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COL.white; ctx.fillRect(0, 0, W, H);
+  const ground = [], air = [];
+  for (const o of objs) {
+    const P = o.pose(t);
+    if (!P || P.z > CAM.h - 70) continue;
+    const [w, h] = dims(o, P);
+    const [sx, sy, s] = scr(P.x, P.y, P.z);
+    const ext = (Math.hypot(w, h) / 2) * s;
+    const off = sx + ext < -40 || sx - ext > W + 40 || sy + ext < -40 || sy - ext > H + 40;
+    const it = { o, P, off };
+    (P.z < 6 && Math.abs(P.bend || 0) < 0.05) || (o.kind === 'tile' && P.z < 40 && Math.abs(P.bend || 0) < 0.35 && t > 6.6 && t < 7.4) ? ground.push(it) : air.push(it);
+  }
+  ground.sort((A, B) => A.P.z - B.P.z);
+  air.sort((A, B) => A.P.z - B.P.z);
+  shadowPass(ground, false);
+  for (const it of ground) if (!it.off) drawSheet(it.o, it.P);
+  shadowPass(air, true);
+  for (const it of air) if (!it.off) drawSheet(it.o, it.P);
+  drawUI(t, ground.concat(air).filter(i => !i.off));
+}
+
+// ── 起動 ──
+(async () => {
+  await Promise.all([
+    document.fonts.load(`800 100px "Kaisei Tokumin"`, '紙のことなら、ホシノメへ。印刷加工製本ひとつの窓口で'),
+    document.fonts.load(`700 22px "BIZ UDPGothic"`, 'ホシノメ印刷お問い合わせ'),
+    document.fonts.load(`400 22px "BIZ UDPGothic"`, '印刷・加工・製本まで、ひとつの窓口で。事業案内製品制作の流れ会社'),
+    document.fonts.load(`600 12px "Libre Franklin"`, 'HOSHINOME PRINTING CO. REEL — 058 Claude FINISHING BINDING /'),
+  ]);
+  await document.fonts.ready;
+  buildTextures();
+  window.__seek = t => { render(t); };
+  if (!location.search.includes('render')) {
+    const t0 = performance.now();
+    const loop = () => { render(((performance.now() - t0) / 1000) % 15); requestAnimationFrame(loop); };
+    loop();
+  } else render(0);
+})();
+</script>
+</body>
+</html>

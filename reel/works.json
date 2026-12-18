@@ -2253,5 +2253,52 @@
     "condition": "no-depth",
     "nights": 2,
     "slot": "2026-12-11"
+  },
+  {
+    "id": "058",
+    "slug": "flutter",
+    "title": "Flutter",
+    "date": "2026-12-18",
+    "concept": "架空の印刷会社「ホシノメ印刷」のFVに置く15秒。確定の9色と3書体には手を付けず、紙が舞う空気の動きだけで見せる。FV の机から札と刷り出しが吹き上がり、反りながら振り子で滑空して2行のコピーに降り、カメラが寄って読ませる。風で散ると162片の紙片が渦を巻いて集まり、巨大な「紙」の版になる。見せ場は7.5〜8.4秒：版が斜めの波で裏返って藍の「印刷・加工・製本／ひとつの窓口で。」になり、そのまま紙片が字を落として11の藍の束に積もり、上の1枚ずつが白い札に返る。最後に刷り出しが空から舞い降りて FV に積もり、0秒目に戻る。",
+    "video": "https://ryota4100221-cmyk.github.io/middle-studies-reel/058_flutter.mp4",
+    "techniques": [
+      "pendulum-glide-paper-fall",
+      "strip-bent-sheets-with-stepped-normal-shading",
+      "mirrored-show-through-backs",
+      "updraft-burst-from-the-fv",
+      "tile-vortex-assembly-into-a-giant-glyph",
+      "seam-closing-on-landing",
+      "diagonal-wave-flip-to-reverse-plate",
+      "ink-dropping-pieces-sorted-into-piles",
+      "top-card-flip-wave",
+      "sheets-settle-back-into-the-loop"
+    ],
+    "look": {
+      "palette": [
+        "#ffffff",
+        "#f2f2f2",
+        "#e6e6e6",
+        "#d4d4d4",
+        "#1c1e22",
+        "#5c6068",
+        "#8c9099",
+        "#1f3a6e",
+        "#9db0d6"
+      ],
+      "type": [
+        "Kaisei Tokumin",
+        "BIZ UDPGothic",
+        "Libre Franklin"
+      ],
+      "structure": "one top-down camera over a white desk, the corporate header stays on top / FV: 11 cards in two left-aligned rows + printed sheets around (0 s) → updraft blows cards and sheets up (0.12 s) → they glide down into the same two rows while the camera pushes in, a breath of wind passes through the cards (1.3–4 s) → blown outward, 162 plate pieces spiral in and land ring by ring into a giant 紙 (4–6.6 s) → diagonal flip wave to the indigo reverse: 印刷・加工・製本 / ひとつの窓口で。 (7.5–10.5 s) → pieces drop their ink mid-air and stack into 11 indigo piles, the top of each turns over to a white card (10.5–12.3 s) → printed sheets drift down onto the desk = frame 0",
+      "renderer": "canvas2d"
+    },
+    "review_rounds": 14,
+    "review": "1晩目（3周）と2晩目（3周・場面ごと作り直し）は WIP の記録どおり。3晩目（8周）：独立レビュー5点の指摘（仕分けで文字が二重になり事故に見える／継ぎ目がロゴを割る／藍の版がヘッダーに食い込む／紙が白地に消え裏が無地の灰色）を受け、着地した版の継ぎ目を閉じ、ロゴを字から離し、版を9段にしてヘッダーから離した。結びを「藍の紙片が宙で字を落として束に積もり、上の1枚だけが白い札に返る」に作り替えた。札と刷り出しに縁と左右反転の裏写りを入れ、高い紙の影を消した。止まって見える区間→札に風の息を通し、版の着地と裏返しを0.7秒詰めた。結びが縮んで終わる→FV を2行・左寄せの大きな札（160×188）に組み替え、机の上の刷り出しが結びで舞い降りて積もる拍を足した（0秒目も同じ絵）。「、」「。」が1枚ずつ札を取って幼い→前の札の隅に組んで11枚に。紙片が並んだ札を切り刻む→札の吹き飛びを0.5秒早めた。同じコピーを3回見せる→藍の版を「印刷・加工・製本／ひとつの窓口で。」に替えた。藍の版の波紋は縁が乱れて事故に見えるので外した。許容した差：紙が canvas2d の段の陰影のままで光沢や繊維がない、最後の約2秒は FV の静止（ループの戻り）。",
+    "indep": 5.0,
+    "indep_note": "推移 5（1晩目の版）→5（2晩目の版）→5→5→5→5→5→5→5（3晩目に作り直すたびに新しいサブエージェントで7回）。破綻の指摘（二重の文字・ロゴの割れ・ヘッダーへの食い込み・浮いた影）は回を追って消え、最後は「事故のない作り」と言われたが点は動かなかった。最後に残った最重の指摘：紙が平らな塗りと段の陰影だけで光と艶がなく、紙が主役なのに紙に見えない（2.4秒の水色の大判、3.8秒の札の下の影）。",
+    "condition": "case-values",
+    "nights": 3,
+    "slot": "2026-12-18"
   }
 ]
